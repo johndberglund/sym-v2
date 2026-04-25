@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Symmetry Engine v2</title>
+    <style>
+        body { margin: 0; display: flex; font-family: sans-serif; height: 100vh; overflow: hidden; }
+        #sidebar { width: 260px; flex-shrink: 0; padding: 15px; background: #f4f4f4; border-right: 1px solid #ccc; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+        canvas { flex-grow: 1; background: white; }
+        .input-group { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+        .row { display: flex; gap: 5px; align-items: center; }
+        button { cursor: pointer; padding: 2px 8px; }
+        #error-log { color: #d00; font-size: 12px; font-weight: bold; }
+        hr { border: 0; border-top: 1px solid #ccc; }
+    </style>
+</head>
+<body>
+    <div id="sidebar">
+        <h3>Orbifold Discovery</h3>
+        <div class="input-group">
+            <label>Handles (o):</label>
+            <input type="number" id="handle-in" value="0" min="0">
+        </div>
+        <div class="input-group">
+            <label>Crosscaps (×):</label>
+            <input type="number" id="crosscap-in" value="0" min="0">
+        </div>
+        <div class="input-group">
+            <label>Cone Points:</label>
+            <div class="row">
+                <input type="text" id="cone-in" style="flex-grow:1" placeholder="2, 3, 7">
+                <button id="btn-inf-cone">∞</button>
+            </div>
+        </div>
+        <div class="input-group">
+            <label>Mirror Strings (*):</label>
+            <div class="row">
+                <input type="text" id="kali-in" style="flex-grow:1" placeholder="*2,3,7 or **">
+                <button id="btn-inf-kali">∞</button>
+            </div>
+        </div>
+        <hr>
+        <div id="status">Geometry: <span id="geom-type">-</span></div>
+        <div id="orb-string" style="font-size: 18px; color: #333;">-</div>
+        <div id="error-log"></div>
+    </div>
+    <canvas id="mainCanvas"></canvas>
+    <script type="module" src="main.js"></script>
+</body>
+</html>

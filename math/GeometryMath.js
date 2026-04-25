@@ -1,0 +1,82 @@
+/**
+ * Unified Linear Algebra for Cayley-Klein Geometries
+ * epsilon = -1: Hyperbolic (Minkowski)
+ * epsilon =  0: Euclidean (Homogeneous)
+ * epsilon =  1: Spherical (Orthogonal)
+ */
+export class GeometryMath {
+    constructor(epsilon = -1) {
+        this.epsilon = epsilon;
+    }
+
+    /**
+     * Unified Inner Product: ε*u0*v0 + u1*v1 + u2*v2
+     */
+    dot(u, v) {
+        return (this.epsilon * u[0] * v[0]) + (u[1] * v[1]) + (u[2] * v[2]);
+    }
+
+    /**
+     * Normalizes a vector based on the metric.
+     * Pulls points back onto the sphere or hyperboloid surface.
+     */
+    normalize(v) {
+        if (this.epsilon === 0) return [1, v[1], v[2]]; // Euclidean w=1
+        const d = this.dot(v, v);
+        const len = Math.sqrt(Math.abs(d));
+        const s = v[0] < 0 ? -1 : 1;
+        return [v[0] * s / len, v[1] * s / len, v[2] * s / len];
+    }
+
+    static tRef(v) {
+        return [-v[0], v[1], v[2]];
+    }
+
+    static cross(a, b) {
+        return [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0]
+        ];
+    }
+
+    /**
+     * Minkowski-aware Tangent: T = A* x n
+     */
+    static getMinkowskiTangent(v, normal) {
+        const vStar = this.tRef(v);
+        return this.cross(vStar, normal);
+    }
+
+    static multMatVect(M, v) {
+        return [
+            v[0] * M[0][0] + v[1] * M[0][1] + v[2] * M[0][2],
+            v[0] * M[1][0] + v[1] * M[1][1] + v[2] * M[1][2],
+            v[0] * M[2][0] + v[1] * M[2][1] + v[2] * M[2][2]
+        ];
+    }
+
+    /**
+     * Fast Inverse for S and H using Metric Transposition
+     * For O(2,1) and SO(3): M^-1 = η M^T η
+     */
+    inverse(M) {
+        if (this.epsilon === 0) return this.euclideanInverse(M);
+        const e = this.epsilon;
+        return [
+            [M[0][0],     e * M[1][0], e * M[2][0]],
+            [e * M[0][1], M[1][1],     M[2][1]], 
+            [e * M[0][2], M[1][2],     M[2][2]]
+        ];
+    }
+
+    euclideanInverse(M) {
+        const det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
+        if (Math.abs(det) < 1e-10) return [[1,0,0],[0,1,0],[0,0,1]];
+        return [
+            [M[1][1]/det, -M[0][1]/det, (M[0][1]*M[1][2] - M[1][1]*M[0][2])/det],
+            [-M[1][0]/det, M[0][0]/det, (M[1][0]*M[0][2] - M[0][0]*M[1][2])/det],
+            [0, 0, 1]
+        ];
+    }
+}
