@@ -1,6 +1,7 @@
 import { OrbifoldParser } from './core/OrbifoldParser.js';
 import { Projector } from './core/Projector.js';
 import { StateManager } from './core/StateManager.js';
+import { INF } from './math/Constants.js';
 
 const parser = new OrbifoldParser();
 const state = new StateManager();
@@ -83,7 +84,7 @@ function selectGalleryItem(item, category) {
     const nVal = parseInt(document.getElementById('gallery-n').value) || 6;
     // Substitution: 'n' becomes 999999 (Infinity) for Frieze patterns, 
     // or the 'Gallery n' input value for Rosettes and Spherical groups.
-    const replaceN = (val) => val === 'n' ? (category === 'Frieze' ? parser.INF : nVal) : val;
+    const replaceN = (val) => val === 'n' ? (category === 'Frieze' ? INF : nVal) : val;
 
     document.getElementById('handle-in').value = item.h;
     document.getElementById('crosscap-in').value = item.x;
@@ -95,7 +96,7 @@ function selectGalleryItem(item, category) {
 }
 
 function parseNumList(str) {
-    return str.split(',').map(s => s.trim() === '∞' ? parser.INF : parseInt(s)).filter(n => !isNaN(n));
+    return str.split(',').map(s => s.trim() === '∞' ? INF : parseInt(s)).filter(n => !isNaN(n));
 }
 
 function draw() {

@@ -1,7 +1,8 @@
 import { GeometryMath } from '../math/GeometryMath.js';
+import { EPSILON } from '../math/Constants.js';
 
 export class GeodesicRenderer {
-    constructor(projector, epsilon = 1e-9) {
+    constructor(projector, epsilon = EPSILON) {
         this.projector = projector;
         this.eps = epsilon;
     }

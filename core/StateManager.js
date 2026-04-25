@@ -16,15 +16,17 @@ export class StateManager {
      * When panning, if a 'Yard' tile center is closer to the screen origin 
      * than the current 'Home', that Yard tile becomes the new Home.
      */
-    updateHome(math, centerView) {
+    updateHome(math) {
         let bestMat = this.homeMat;
-        let minDist = math.dot(math.multMatVect(this.homeMat, [1,0,0]), [1,0,0]);
+        const homePos = math.multMatVect(this.homeMat, [1, 0, 0]);
+        // Offset squared from the vertical axis [1,0,0] is a stable distance proxy for all metrics
+        let minOffsetSq = homePos[1] * homePos[1] + homePos[2] * homePos[2];
 
         for (const mat of this.yardMats) {
             const pos = math.multMatVect(mat, [1, 0, 0]);
-            const dist = math.dot(pos, [1, 0, 0]); // Comparison in Minkowski/Spherical space
-            if (dist < minDist) {
-                minDist = dist;
+            const offsetSq = pos[1] * pos[1] + pos[2] * pos[2];
+            if (offsetSq < minOffsetSq - 1e-6) {
+                minOffsetSq = offsetSq;
                 bestMat = mat;
             }
         }

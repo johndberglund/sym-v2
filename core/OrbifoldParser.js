@@ -1,7 +1,7 @@
+import { EPSILON, INF } from '../math/Constants.js';
+
 export class OrbifoldParser {
-    constructor() {
-        this.INF = 999999;
-    }
+    constructor() {}
 
     /**
      * Parses the separate inputs from your UI.
@@ -14,7 +14,7 @@ export class OrbifoldParser {
     parse(handle, crosscap, cones, kalis, dots = 0) {
         // Cones are canonicalized via sorting
         // Filter out 0 and 1 as they aren't valid orbifold orders (though 1 is sometimes used for empty mirrors)
-        cones = cones.filter(n => n > 1 || n === this.INF);
+        cones = cones.filter(n => n > 1 || n === INF);
         const sortedCones = [...cones].sort((a, b) => b - a);
         const canonicalKalis = this.canonicalizeKalis(kalis);
 
@@ -35,8 +35,8 @@ export class OrbifoldParser {
         
         // A Frieze group is Euclidean symmetry that includes an infinity component
         result.isFrieze = (result.geometry === 'E') && (
-            result.cones.some(n => n === this.INF) || 
-            result.kalis.some(list => list.some(n => n === this.INF))
+            result.cones.some(n => n === INF) || 
+            result.kalis.some(list => list.some(n => n === INF))
         );
 
         result.isValid = this.validate(result);
@@ -77,10 +77,10 @@ export class OrbifoldParser {
 
     calculateChi(res) {
         let chi = 2 - (2 * res.handle) - res.crosscap - res.dots;
-        res.cones.forEach(p => chi -= (p === this.INF ? 1 : (p - 1) / p));
+        res.cones.forEach(p => chi -= (p === INF ? 1 : (p - 1) / p));
         res.kalis.forEach(list => {
             chi -= 1;
-            list.forEach(p => chi -= (p === this.INF ? 0.5 : (p - 1) / (2 * p)));
+            list.forEach(p => chi -= (p === INF ? 0.5 : (p - 1) / (2 * p)));
         });
         return chi;
     }
@@ -116,14 +116,13 @@ export class OrbifoldParser {
     }
 
     determineGeometry(chi) {
-        const EPS = 1e-7;
-        if (chi > EPS) return 'S';
-        if (Math.abs(chi) < EPS) return 'E';
+        if (chi > EPSILON) return 'S';
+        if (Math.abs(chi) < EPSILON) return 'E';
         return 'H';
     }
 
     toString(res) {
-        const formatNum = (n) => (n === this.INF ? "∞" : (n > 9 ? `(${n})` : n));
+        const formatNum = (n) => (n === INF ? "∞" : (n > 9 ? `(${n})` : n));
         
         let s = "o".repeat(res.handle);
         res.cones.forEach(n => s += formatNum(n));

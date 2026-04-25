@@ -1,4 +1,5 @@
 import { GeometryMath } from '../math/GeometryMath.js';
+import { EPSILON } from '../math/Constants.js';
 
 export class Projector {
     constructor(scrCenterX, scrCenterY, scrRadius) {
@@ -59,12 +60,12 @@ export class Projector {
      * Maps screen pixels [u, v] back to 3D geometry [t, x, y]
      * handles both Hyperbolic (t^2-x^2-y^2=1) and Spherical (x^2+y^2+z^2=1)
      */
-    unproject(u, v, k, epsilon, zoom = 1) {
+    unproject(u, v, k, metric, zoom = 1) {
         const x_scr = (u - this.cx) / this.r;
         const y_scr = -(v - this.cy) / this.r;
         const r2 = x_scr * x_scr + y_scr * y_scr;
 
-        if (epsilon === -1) { // Hyperbolic
+        if (metric === -1) { // Hyperbolic
             const a = 1 - r2;
             const b = -2 * r2 * (zoom + k);
             const c = -1 - r2 * (zoom + k) * (zoom + k);

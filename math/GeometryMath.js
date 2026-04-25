@@ -1,3 +1,5 @@
+import { EPSILON } from './Constants.js';
+
 /**
  * Unified Linear Algebra for Cayley-Klein Geometries
  * epsilon = -1: Hyperbolic (Minkowski)
@@ -72,7 +74,7 @@ export class GeometryMath {
 
     euclideanInverse(M) {
         const det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
-        if (Math.abs(det) < 1e-10) return [[1,0,0],[0,1,0],[0,0,1]];
+        if (Math.abs(det) < EPSILON) return [[1,0,0],[0,1,0],[0,0,1]];
         return [
             [M[1][1]/det, -M[0][1]/det, (M[0][1]*M[1][2] - M[1][1]*M[0][2])/det],
             [-M[1][0]/det, M[0][0]/det, (M[1][0]*M[0][2] - M[0][0]*M[1][2])/det],
