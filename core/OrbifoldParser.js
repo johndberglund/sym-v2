@@ -13,14 +13,18 @@ export class OrbifoldParser {
      */
     parse(handle, crosscap, cones, kalis, dots = 0) {
         // Cones are canonicalized via sorting
+        // Filter out 0 and 1 as they aren't valid orbifold orders (though 1 is sometimes used for empty mirrors)
+        cones = cones.filter(n => n > 1 || n === this.INF);
         const sortedCones = [...cones].sort((a, b) => b - a);
+        const canonicalKalis = this.canonicalizeKalis(kalis);
 
         const result = {
             handle, crosscap, dots,
-            cones: sortedCones,
-            kalis: kalis,
+            cones: sortedCones, 
+            kalis: canonicalKalis,
             chi: 2,
             geometry: 'H',
+            isFrieze: false,
             isRosette: false,
             isValid: true,
             error: ""
@@ -28,10 +32,47 @@ export class OrbifoldParser {
 
         result.chi = this.calculateChi(result);
         result.geometry = this.determineGeometry(result.chi);
+        
+        // A Frieze group is Euclidean symmetry that includes an infinity component
+        result.isFrieze = (result.geometry === 'E') && (
+            result.cones.some(n => n === this.INF) || 
+            result.kalis.some(list => list.some(n => n === this.INF))
+        );
+
         result.isValid = this.validate(result);
         result.string = this.toString(result);
         
         return result;
+    }
+
+    /**
+     * Rotates each mirror list to its lexicographical minimum and sorts the lists.
+     */
+    canonicalizeKalis(kalis) {
+        if (!kalis || kalis.length === 0) return [];
+        
+        const processed = kalis.map(list => {
+            if (list.length <= 1) return list;
+            
+            let minRotation = [...list];
+            for (let i = 1; i < list.length; i++) {
+                const rotation = list.slice(i).concat(list.slice(0, i));
+                if (this.compareLists(rotation, minRotation) < 0) {
+                    minRotation = rotation;
+                }
+            }
+            return minRotation;
+        });
+
+        // Sort the collection of mirror boundaries
+        return processed.sort((a, b) => this.compareLists(a, b));
+    }
+
+    compareLists(a, b) {
+        for (let i = 0; i < Math.min(a.length, b.length); i++) {
+            if (a[i] !== b[i]) return a[i] - b[i];
+        }
+        return a.length - b.length;
     }
 
     calculateChi(res) {
@@ -94,4 +135,16 @@ export class OrbifoldParser {
         s += ".".repeat(displayDots) + "×".repeat(res.crosscap);
         return s || "p1";
     }
+}
+
+/**
+ * Engineering Suggestion: 
+ * To bridge the gap with CGS, we could add a helper to parse 
+ * CGS-style strings into the format this Parser expects.
+ */
+export function translateCGSToV2(str) {
+    const res = { handle: 0, crosscap: 0, cones: [], kalis: [] };
+    // This would use a regex or state machine similar to CGS's dissectOrbifold.js
+    // to populate the fields.
+    return res;
 }

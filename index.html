@@ -13,10 +13,29 @@
         button { cursor: pointer; padding: 2px 8px; }
         #error-log { color: #d00; font-size: 12px; font-weight: bold; }
         hr { border: 0; border-top: 1px solid #ccc; }
+
+        /* Gallery Pop-up Styling */
+        #galleryPanel { 
+            display: none; position: fixed; left: 275px; top: 15px; 
+            z-index: 100; background: white; border: 2px solid #888; padding: 12px; 
+            max-height: calc(100vh - 40px); overflow-y: auto; width: 320px; 
+            font-size: 12px; box-shadow: 5px 5px 16px rgba(0,0,0,0.3);
+        }
+        .gallery-section { margin-bottom: 12px; }
+        .gallery-header { font-weight: bold; margin-bottom: 5px; border-bottom: 1px solid #eee; padding-bottom: 2px; }
+        .gallery-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+        .gIcon { 
+            width: 36px; height: 36px; cursor: pointer; border: 1px solid #ccc; 
+            background: #f9f9f9; object-fit: contain;
+        }
+        .gIcon:hover { border-color: #000; background: #fff; }
+        .close-btn { float: right; cursor: pointer; font-weight: bold; font-size: 16px; }
     </style>
 </head>
 <body>
     <div id="sidebar">
+        <button id="btn-gallery" style="width: 100%; padding: 8px; margin-bottom: 10px;">Open Pattern Gallery</button>
+        <hr>
         <h3>Orbifold Discovery</h3>
         <div class="input-group">
             <label>Handles (o):</label>
@@ -45,6 +64,15 @@
         <div id="orb-string" style="font-size: 18px; color: #333;">-</div>
         <div id="error-log"></div>
     </div>
+
+    <div id="galleryPanel">
+        <span class="close-btn" id="gallery-close">&times;</span>
+        <div id="gallery-content"></div>
+        <hr>
+        <label>Variable n = </label>
+        <input type="number" id="gallery-n" value="6" min="2" style="width: 45px;">
+    </div>
+
     <canvas id="mainCanvas"></canvas>
     <script type="module" src="main.js"></script>
 </body>
