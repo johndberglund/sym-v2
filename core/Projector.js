@@ -12,12 +12,13 @@ export class Projector {
 
     /**
      * Generalized Radial Projection: [t, x, y] -> [u, v]
-     * k = 0: Klein, k = -1: Poincare
+     * k only affects Hyperbolic models. E and S are k-independent.
      */
-    project(v3, k, zoom = 1) {
-        // zoom is now a multiplier for the screen radius (magnification)
-        // k is the t-offset for the projection point
-        const factor = (this.r * zoom) / (v3[0] + k);
+    project(v3, k, zoom = 1, metric = -1) {
+        // For Euclidean/Spherical, we ignore k to keep the view stable.
+        // Hyperbolic uses v0 + k to define the Perspective Model.
+        const dist = (metric === -1) ? (v3[0] + k) : 1;
+        const factor = (this.r * zoom) / dist;
         return {
             u: v3[1] * factor + this.cx + this.offX,
             v: -v3[2] * factor + this.cy + this.offY
@@ -72,9 +73,13 @@ export class Projector {
         const x_norm = x_scr / zoom;
         const y_norm = y_scr / zoom;
         const r2 = x_norm * x_norm + y_norm * y_norm;
-        const dist = k; // Geometry is only determined by k
+
+        if (metric === 0) { // Euclidean (Flat Plane)
+            return [1, x_norm, y_norm];
+        }
 
         if (metric === -1) { // Hyperbolic
+            const dist = k; 
             // Point must be inside the Poincare/Klein disk limit
             if (r2 >= 1 - EPSILON) return null; 
 
@@ -86,15 +91,12 @@ export class Projector {
             // Always take the positive root for the top sheet of the hyperboloid
             const t = (a > 0) ? (-b + Math.sqrt(disc)) / (2 * a) : (-b - Math.sqrt(disc)) / (2 * a);
             return [t, x_norm * (t + k), y_norm * (t + k)];
-        } else { // Spherical/Euclidean
-            // Solve: z^2 + (x_norm*(z+k))^2 + (y_norm*(z+k))^2 = 1
-            const a = 1 + r2;
-            const b = 2 * r2 * k;
-            const c = r2 * k * k - 1;
-            const discriminant = Math.sqrt(Math.max(0, b * b - 4 * a * c));
-            // We want z=1 to be the 'front' relative to the projection point at z=-k
-            const z = (backFace ? (-b - discriminant) : (-b + discriminant)) / (2 * a);
-            return [z, x_norm * (z + k), y_norm * (z + k)];
+        } else { // Spherical (Metric 1)
+            // Standard Orthographic projection for sphere (no k distortion)
+            const r2Clamped = Math.min(1, r2);
+            const z_abs = Math.sqrt(1 - r2Clamped);
+            const z = (backFace ? -z_abs : z_abs);
+            return [z, x_norm, y_norm];
         }
     }
 

@@ -2,6 +2,8 @@ export class StateManager {
     constructor() {
         // --- The Hierarchy ---
         this.modelOrbifold = null; // The canonical math definition
+        this.modelFD = []; // Vertices of the Fundamental Domain [v3, v3, ...]
+        this.modelAtoms = []; // List of individual atoms [ [v3, v3, v3], ... ]
         this.homeMat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]; // Model -> Home FD Isometry
         this.yardMats = []; // Immediate neighbor matrices (Generators * Home)
         this.townMats = []; // All visible tile matrices (BFS Result)

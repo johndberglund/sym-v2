@@ -14,13 +14,13 @@ export class GeodesicRenderer {
         
         // 1. Straight Line Fast-Path (Metric 0, Klein model, or line through origin)
         if (metric === 0 || k === 0 || Math.abs(n[0]) < EPSILON) {
-            const Q_prime = this.projector.project(Q, k, zoom);
+            const Q_prime = this.projector.project(Q, k, zoom, metric);
             ctx.lineTo(Q_prime.u, Q_prime.v);
             return;
         }
 
         if (Math.abs(n[0]) < EPSILON && Math.abs(n[1]) < EPSILON && Math.abs(n[2]) < EPSILON) {
-            const Q_prime = this.projector.project(Q, k, zoom);
+            const Q_prime = this.projector.project(Q, k, zoom, metric);
             ctx.lineTo(Q_prime.u, Q_prime.v);
             return;
         }
@@ -69,7 +69,7 @@ export class GeodesicRenderer {
         }
 
         if (d < EPSILON) {
-            const B_p = this.projector.project(B, k, zoom);
+            const B_p = this.projector.project(B, k, zoom, metric);
             ctx.lineTo(B_p.u, B_p.v);
             return;
         }
@@ -87,12 +87,12 @@ export class GeodesicRenderer {
             (A[2] - metric * dotAB * B[2]) / mag
         ];
 
-        const Ap = this.projector.project(A, k, zoom);
-        const Bp = this.projector.project(B, k, zoom);
+        const Ap = this.projector.project(A, k, zoom, metric);
+        const Bp = this.projector.project(B, k, zoom, metric);
         
         // 1. Calculate analytic screen-space tangent rays
-        const tA = this.getScreenTangent(A, TA, k, zoom);
-        const tB = this.getScreenTangent(B, TB, k, zoom);
+        const tA = this.getScreenTangent(A, TA, k, zoom, metric);
+        const tB = this.getScreenTangent(B, TB, k, zoom, metric);
 
         // 2. Find the 2D intersection C of the two tangent lines
         // Line A: Ap + t*tA, Line B: Bp + s*tB
@@ -114,25 +114,6 @@ export class GeodesicRenderer {
             v: Bp.v + (2/3) * (ctrl.v - Bp.v)
         };
 
-        // VISUAL DEBUG: Draw Tangent Handles
-        ctx.save();
-        ctx.setLineDash([2, 2]);
-        ctx.lineWidth = 1;
-        
-        const pathA = new Path2D();
-        pathA.moveTo(Ap.u, Ap.v);
-        pathA.lineTo(cp1.u, cp1.v);
-        ctx.strokeStyle = 'rgba(255,0,0,0.4)';
-        ctx.stroke(pathA);
-
-        const pathB = new Path2D();
-        pathB.moveTo(Bp.u, Bp.v);
-        pathB.lineTo(cp2.u, cp2.v);
-        ctx.strokeStyle = 'rgba(0,200,0,0.4)';
-        ctx.stroke(pathB);
-        
-        ctx.restore();
-
         ctx.bezierCurveTo(
             cp1.u, cp1.v,
             cp2.u, cp2.v,
@@ -143,8 +124,9 @@ export class GeodesicRenderer {
     /**
      * Projects a 3D manifold tangent vector to 2D screen tangent space.
      */
-    getScreenTangent(v, T, k, zoom) {
-        const d = v[0] + k;
+    getScreenTangent(v, T, k, zoom, metric) {
+        // Denominator logic must match Projector.project
+        const d = (metric === -1) ? (v[0] + k) : 1;
         const factor = (this.projector.r * zoom) / (d * d);
         // Derivative of P(v) = [v1*f, -v2*f] w.r.t parameter s
         return [

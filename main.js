@@ -3,6 +3,7 @@ import { Projector } from './core/Projector.js';
 import { StateManager } from './core/StateManager.js';
 import { GeodesicRenderer } from './core/GeodesicRenderer.js';
 import { GeometryMath } from './math/GeometryMath.js';
+import { GeneratorFactory } from './core/GeneratorFactory.js';
 import { INF } from './math/Constants.js';
 
 const parser = new OrbifoldParser();
@@ -68,6 +69,11 @@ function update() {
     stringEl.textContent = res.string;
     errorEl.textContent = res.isValid ? "" : res.error;
 
+    // 4. Update the Model Fundamental Domain
+    const genRes = GeneratorFactory.generate(res);
+    state.modelFD = genRes.vertices || [];
+    state.modelAtoms = genRes.atoms || [];
+
     draw();
 }
 
@@ -122,13 +128,33 @@ function draw() {
     if (!projector || !renderer) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // 1. Draw Disk/Sphere Boundary
-    ctx.beginPath();
-    ctx.arc(projector.cx + screenOffX, projector.cy + screenOffY, projector.r * hZoom, 0, Math.PI * 2);
-    ctx.strokeStyle = '#ccc';
-    ctx.setLineDash([5, 5]);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    // 1. Draw Disk/Sphere Boundary (Only if not Euclidean)
+    if (math.metric !== 0) {
+        ctx.beginPath();
+        ctx.arc(projector.cx + screenOffX, projector.cy + screenOffY, projector.r * hZoom, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ccc';
+        ctx.setLineDash([5, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+
+    // 1.5 Draw Model Fundamental Domain (Tracing the identity tile)
+    if (state.modelAtoms && state.modelAtoms.length > 0) {
+        state.modelAtoms.forEach(v => {
+            if (v.length < 2) return;
+            const start = projector.project(GeometryMath.multMatVect(state.homeMat, v[0]), kVal, hZoom, math.metric);
+            ctx.beginPath();
+            ctx.moveTo(start.u, start.v);
+            for (let i = 0; i < v.length; i++) {
+                const pA = GeometryMath.multMatVect(state.homeMat, v[i]);
+                const pB = GeometryMath.multMatVect(state.homeMat, v[(i + 1) % v.length]);
+                renderer.drawSegment(ctx, pA, pB, kVal, hZoom, math.metric);
+            }
+            ctx.strokeStyle = 'rgba(255, 120, 0, 0.9)'; // Solid Orange
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+        });
+    }
 
     // 2. Render Stored Motifs (Tiled through Home matrix)
     ctx.lineWidth = 2;
@@ -139,7 +165,7 @@ function draw() {
             const Q = GeometryMath.multMatVect(state.homeMat, motif.p2);
 
             ctx.beginPath();
-            const start = projector.project(P, kVal, hZoom);
+            const start = projector.project(P, kVal, hZoom, math.metric);
             ctx.moveTo(start.u, start.v);
             renderer.drawSegment(ctx, P, Q, kVal, hZoom, math.metric);
             ctx.strokeStyle = motif.color;
@@ -150,7 +176,7 @@ function draw() {
     // 3. Draw Active Preview
     if (isDrawing && posA3d && posB3d) {
         ctx.beginPath();
-        const start = projector.project(posA3d, kVal, hZoom);
+        const start = projector.project(posA3d, kVal, hZoom, math.metric);
         ctx.moveTo(start.u, start.v);
         renderer.drawSegment(ctx, posA3d, posB3d, kVal, hZoom, math.metric);
         ctx.strokeStyle = 'rgba(0,0,0,0.5)';
@@ -213,6 +239,15 @@ kSlider.oninput = () => {
 document.getElementById('k-poincare').onchange = () => { kVal = 1.0; kSlider.value = 1.0; kDisplay.textContent = "1.00"; draw(); };
 document.getElementById('k-klein').onchange = () => { kVal = 0.0; kSlider.value = 0.0; kDisplay.textContent = "0.00"; draw(); };
 
+// Zoom Listener
+const zoomSlider = document.getElementById('zoom-slider');
+const zoomDisplay = document.getElementById('zoom-val-display');
+zoomSlider.oninput = () => {
+    hZoom = parseFloat(zoomSlider.value);
+    zoomDisplay.textContent = hZoom.toFixed(1);
+    draw();
+};
+
 // Drawing Handlers
 canvas.onmousedown = (e) => {
     posA = [e.offsetX, e.offsetY];
@@ -232,7 +267,7 @@ canvas.onmousemove = (e) => {
 canvas.onmouseup = () => {
     if (!isDrawing || !posA3d || !posB3d) { isDrawing = false; return; }
     // Pull back from Scene Space to Model space using inverse of homeMat
-    const invHome = math.inverse(state.homeMat);
+    const invHome = GeometryMath.inverse(state.homeMat, math.metric);
     state.globalMotifs.push({
         type: 'line',
         p1: GeometryMath.multMatVect(invHome, posA3d),

@@ -14,17 +14,17 @@ export class GeometryMath {
     /**
      * Unified Inner Product: ε*u0*v0 + u1*v1 + u2*v2
      */
-    dot(u, v) {
-        return (this.metric * u[0] * v[0]) + (u[1] * v[1]) + (u[2] * v[2]);
+    static dot(u, v, metric = -1) {
+        return (metric * u[0] * v[0]) + (u[1] * v[1]) + (u[2] * v[2]);
     }
 
     /**
      * Normalizes a vector based on the metric.
      * Pulls points back onto the sphere or hyperboloid surface.
      */
-    normalize(v) {
-        if (this.metric === 0) return [1, v[1], v[2]]; // Euclidean w=1
-        const d = this.dot(v, v);
+    static normalize(v, metric = -1) {
+        if (metric === 0) return [1, v[1], v[2]];
+        const d = this.dot(v, v, metric);
         const len = Math.sqrt(Math.abs(d));
         const s = v[0] < 0 ? -1 : 1;
         return [v[0] * s / len, v[1] * s / len, v[2] * s / len];
@@ -62,9 +62,9 @@ export class GeometryMath {
      * Fast Inverse for S and H using Metric Transposition
      * For O(2,1) and SO(3): M^-1 = η M^T η
      */
-    inverse(M) {
-        if (this.metric === 0) return this.euclideanInverse(M);
-        const e = this.metric;
+    static inverse(M, metric = -1) {
+        if (metric === 0) return this.euclideanInverse(M);
+        const e = metric;
         return [
             [M[0][0],     e * M[1][0], e * M[2][0]],
             [e * M[0][1], M[1][1],     M[2][1]], 
@@ -72,7 +72,7 @@ export class GeometryMath {
         ];
     }
 
-    euclideanInverse(M) {
+    static euclideanInverse(M) {
         const det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
         if (Math.abs(det) < EPSILON) return [[1,0,0],[0,1,0],[0,0,1]];
         return [
