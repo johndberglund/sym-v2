@@ -7,15 +7,15 @@ import { EPSILON } from './Constants.js';
  * epsilon =  1: Spherical (Orthogonal)
  */
 export class GeometryMath {
-    constructor(epsilon = -1) {
-        this.epsilon = epsilon;
+    constructor(metric = -1) {
+        this.metric = metric;
     }
 
     /**
      * Unified Inner Product: ε*u0*v0 + u1*v1 + u2*v2
      */
     dot(u, v) {
-        return (this.epsilon * u[0] * v[0]) + (u[1] * v[1]) + (u[2] * v[2]);
+        return (this.metric * u[0] * v[0]) + (u[1] * v[1]) + (u[2] * v[2]);
     }
 
     /**
@@ -23,7 +23,7 @@ export class GeometryMath {
      * Pulls points back onto the sphere or hyperboloid surface.
      */
     normalize(v) {
-        if (this.epsilon === 0) return [1, v[1], v[2]]; // Euclidean w=1
+        if (this.metric === 0) return [1, v[1], v[2]]; // Euclidean w=1
         const d = this.dot(v, v);
         const len = Math.sqrt(Math.abs(d));
         const s = v[0] < 0 ? -1 : 1;
@@ -43,10 +43,10 @@ export class GeometryMath {
     }
 
     /**
-     * Minkowski-aware Tangent: T = A* x n
+     * Metric-aware Tangent: T = (metric * A0, A1, A2) x n
      */
-    static getMinkowskiTangent(v, normal) {
-        const vStar = this.tRef(v);
+    static getTangent(v, normal, metric) {
+        const vStar = [metric * v[0], v[1], v[2]];
         return this.cross(vStar, normal);
     }
 
@@ -63,8 +63,8 @@ export class GeometryMath {
      * For O(2,1) and SO(3): M^-1 = η M^T η
      */
     inverse(M) {
-        if (this.epsilon === 0) return this.euclideanInverse(M);
-        const e = this.epsilon;
+        if (this.metric === 0) return this.euclideanInverse(M);
+        const e = this.metric;
         return [
             [M[0][0],     e * M[1][0], e * M[2][0]],
             [e * M[0][1], M[1][1],     M[2][1]], 

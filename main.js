@@ -1,6 +1,8 @@
 import { OrbifoldParser } from './core/OrbifoldParser.js';
 import { Projector } from './core/Projector.js';
 import { StateManager } from './core/StateManager.js';
+import { GeodesicRenderer } from './core/GeodesicRenderer.js';
+import { GeometryMath } from './math/GeometryMath.js';
 import { INF } from './math/Constants.js';
 
 const parser = new OrbifoldParser();
@@ -9,6 +11,19 @@ const canvas = document.getElementById('mainCanvas');
 const ctx = canvas.getContext('2d');
 
 let projector;
+let renderer;
+let math = new GeometryMath(-1); // Default to Hyperbolic
+let hZoom = 1.0; // Global magnification factor
+let kVal = 1.0;  // Projection offset (1 = Poincare, 0 = Klein)
+let screenOffX = 0; // Horizontal screen pan
+let screenOffY = 0; // Vertical screen pan
+
+let isDrawing = false;
+let posA = [0, 0]; // Screen coordinates
+let posB = [0, 0];
+let posA3d = null; // 3D manifold coordinates
+let posB3d = null;
+
 const statusEl = document.getElementById('geom-type');
 const stringEl = document.getElementById('orb-string');
 const errorEl = document.getElementById('error-log');
@@ -32,6 +47,10 @@ function update() {
 
     const res = parser.parse(h, x, cones, kalis);
     state.modelOrbifold = res;
+
+    // Update metric math based on detected geometry
+    const mVal = { 'H': -1, 'E': 0, 'S': 1 }[res.geometry];
+    math = new GeometryMath(mVal);
 
     // Toggle placeholders to avoid confusion with actual data
     const coneEl = document.getElementById('cone-in');
@@ -100,22 +119,56 @@ function parseNumList(str) {
 }
 
 function draw() {
-    if (!projector) return;
+    if (!projector || !renderer) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Draw the boundary of the geometry (Poincare Disk / Sphere limit)
+    // 1. Draw Disk/Sphere Boundary
     ctx.beginPath();
-    ctx.arc(projector.cx, projector.cy, projector.r, 0, Math.PI * 2);
+    ctx.arc(projector.cx + screenOffX, projector.cy + screenOffY, projector.r * hZoom, 0, Math.PI * 2);
     ctx.strokeStyle = '#ccc';
     ctx.setLineDash([5, 5]);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // 2. Render Stored Motifs (Tiled through Home matrix)
+    ctx.lineWidth = 2;
+    state.globalMotifs.forEach(motif => {
+        if (motif.type === 'line') {
+            // Map from Model FD space to current Scene Space (Home tile)
+            const P = GeometryMath.multMatVect(state.homeMat, motif.p1);
+            const Q = GeometryMath.multMatVect(state.homeMat, motif.p2);
+
+            ctx.beginPath();
+            const start = projector.project(P, kVal, hZoom);
+            ctx.moveTo(start.u, start.v);
+            renderer.drawSegment(ctx, P, Q, kVal, hZoom, math.metric);
+            ctx.strokeStyle = motif.color;
+            ctx.stroke();
+        }
+    });
+
+    // 3. Draw Active Preview
+    if (isDrawing && posA3d && posB3d) {
+        ctx.beginPath();
+        const start = projector.project(posA3d, kVal, hZoom);
+        ctx.moveTo(start.u, start.v);
+        renderer.drawSegment(ctx, posA3d, posB3d, kVal, hZoom, math.metric);
+        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        ctx.stroke();
+    }
 }
 
 function resize() {
     canvas.width = canvas.clientWidth;
     canvas.height = canvas.clientHeight;
-    projector = new Projector(canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) * 0.4);
+    projector = new Projector(
+        canvas.width / 2, 
+        canvas.height / 2, 
+        Math.min(canvas.width, canvas.height) * 0.4,
+        screenOffX,
+        screenOffY
+    );
+    renderer = new GeodesicRenderer(projector);
     update();
 }
 
@@ -146,6 +199,50 @@ document.getElementById('btn-gallery').onclick = () => {
     galleryPanel.style.display = galleryPanel.style.display === 'block' ? 'none' : 'block';
 };
 document.getElementById('gallery-close').onclick = () => galleryPanel.style.display = 'none';
+
+// k-Model Listeners
+const kSlider = document.getElementById('k-slider');
+const kDisplay = document.getElementById('k-val-display');
+
+kSlider.oninput = () => {
+    kVal = parseFloat(kSlider.value);
+    kDisplay.textContent = kVal.toFixed(2);
+    draw();
+};
+
+document.getElementById('k-poincare').onchange = () => { kVal = 1.0; kSlider.value = 1.0; kDisplay.textContent = "1.00"; draw(); };
+document.getElementById('k-klein').onchange = () => { kVal = 0.0; kSlider.value = 0.0; kDisplay.textContent = "0.00"; draw(); };
+
+// Drawing Handlers
+canvas.onmousedown = (e) => {
+    posA = [e.offsetX, e.offsetY];
+    posA3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
+    console.log(`MouseDown: Screen(${posA}) -> 3D(${posA3d ? posA3d.map(n=>n.toFixed(3)) : 'NULL'})`);
+    isDrawing = true;
+};
+
+canvas.onmousemove = (e) => {
+    if (!isDrawing) return;
+    posB = [e.offsetX, e.offsetY];
+    posB3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
+    
+    if (posB3d) draw();
+};
+
+canvas.onmouseup = () => {
+    if (!isDrawing || !posA3d || !posB3d) { isDrawing = false; return; }
+    // Pull back from Scene Space to Model space using inverse of homeMat
+    const invHome = math.inverse(state.homeMat);
+    state.globalMotifs.push({
+        type: 'line',
+        p1: GeometryMath.multMatVect(invHome, posA3d),
+        p2: GeometryMath.multMatVect(invHome, posB3d),
+        color: '#000'
+    });
+    posA = [0, 0]; posB = [0, 0];
+    isDrawing = false;
+    draw();
+};
 
 window.addEventListener('resize', resize);
 initGallery();

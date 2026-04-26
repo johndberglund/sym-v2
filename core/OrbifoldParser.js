@@ -13,8 +13,7 @@ export class OrbifoldParser {
      */
     parse(handle, crosscap, cones, kalis, dots = 0) {
         // Cones are canonicalized via sorting
-        // Filter out 0 and 1 as they aren't valid orbifold orders (though 1 is sometimes used for empty mirrors)
-        cones = cones.filter(n => n > 1 || n === INF);
+        cones = cones.filter(n => n >= 1 || n === INF);
         const sortedCones = [...cones].sort((a, b) => b - a);
         const canonicalKalis = this.canonicalizeKalis(kalis);
 
@@ -132,7 +131,7 @@ export class OrbifoldParser {
         });
         const displayDots = (res.isRosette && res.dots === 0) ? 1 : res.dots;
         s += ".".repeat(displayDots) + "×".repeat(res.crosscap);
-        return s || "p1";
+        return s || "";
     }
 }
 

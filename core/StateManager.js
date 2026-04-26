@@ -17,16 +17,16 @@ export class StateManager {
      * than the current 'Home', that Yard tile becomes the new Home.
      */
     updateHome(math) {
-        let bestMat = this.homeMat;
         const homePos = math.multMatVect(this.homeMat, [1, 0, 0]);
-        // Offset squared from the vertical axis [1,0,0] is a stable distance proxy for all metrics
-        let minOffsetSq = homePos[1] * homePos[1] + homePos[2] * homePos[2];
+        // Trigger recenter only if Home tile t-value exceeds 1.5 (moved significantly from origin)
+        if (homePos[0] < 1.5) return;
 
+        let bestMat = this.homeMat;
+        let minT = homePos[0];
         for (const mat of this.yardMats) {
             const pos = math.multMatVect(mat, [1, 0, 0]);
-            const offsetSq = pos[1] * pos[1] + pos[2] * pos[2];
-            if (offsetSq < minOffsetSq - 1e-6) {
-                minOffsetSq = offsetSq;
+            if (pos[0] < minT - 1e-6) {
+                minT = pos[0];
                 bestMat = mat;
             }
         }
@@ -35,12 +35,12 @@ export class StateManager {
 
     /**
      * Adds a local symmetry definition.
+     * @param {string} type - 'circle', 'ring', 'rect'
+     * @param {Object} geometry - {center, radius, etc}
      */
-    addLocalRegion(center, orbifoldRes) {
+    addLocalRegion(type, geometry, orbifoldRes) {
         this.localRegions.push({
-            center,
-            localOrbifold: orbifoldRes,
-            motifs: []
+            type, geometry, localOrbifold: orbifoldRes, motifs: []
         });
     }
 
@@ -109,8 +109,8 @@ export class StateManager {
     toJSON() {
         return JSON.stringify({
             orbifold: this.modelOrbifold.string,
-            home: this.homeMat,
-            regions: this.localRegions
+            regions: this.localRegions,
+            globalMotifs: this.globalMotifs // Already in Model FD space
         });
     }
 }
