@@ -73,6 +73,7 @@ function update() {
     const genRes = GeneratorFactory.generate(res);
     state.modelFD = genRes.vertices || [];
     state.modelAtoms = genRes.atoms || [];
+    state.townMats = genRes.townMats || [];
 
     draw();
 }
@@ -139,19 +140,20 @@ function draw() {
     }
 
     // 1.5 Draw Model Fundamental Domain (Tracing the identity tile)
-    if (state.modelAtoms && state.modelAtoms.length > 0) {
-        state.modelAtoms.forEach(v => {
-            if (v.length < 2) return;
-            const start = projector.project(GeometryMath.multMatVect(state.homeMat, v[0]), kVal, hZoom, math.metric);
+    if (state.modelFD && state.modelFD.length > 0) {
+        const mats = state.townMats && state.townMats.length > 0 ? state.townMats : [[[1,0,0],[0,1,0],[0,0,1]]];
+        mats.forEach(M => {
+            const viewMat = GeometryMath.multMatMat(state.homeMat, M);
+            const vv = state.modelFD.map(p => GeometryMath.multMatVect(viewMat, p));
+            
             ctx.beginPath();
+            const start = projector.project(vv[0], kVal, hZoom, math.metric);
             ctx.moveTo(start.u, start.v);
-            for (let i = 0; i < v.length; i++) {
-                const pA = GeometryMath.multMatVect(state.homeMat, v[i]);
-                const pB = GeometryMath.multMatVect(state.homeMat, v[(i + 1) % v.length]);
-                renderer.drawSegment(ctx, pA, pB, kVal, hZoom, math.metric);
+            for (let i = 0; i < vv.length; i++) {
+                renderer.drawSegment(ctx, vv[i], vv[(i + 1) % vv.length], kVal, hZoom, math.metric);
             }
             ctx.strokeStyle = 'rgba(255, 120, 0, 0.9)'; // Solid Orange
-            ctx.lineWidth = 2.5;
+            ctx.lineWidth = 1.5;
             ctx.stroke();
         });
     }

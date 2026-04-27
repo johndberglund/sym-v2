@@ -26,8 +26,9 @@ export class GeometryMath {
         if (metric === 0) return [1, v[1], v[2]];
         const d = this.dot(v, v, metric);
         const len = Math.sqrt(Math.abs(d));
-        const s = v[0] < 0 ? -1 : 1;
-        return [v[0] * s / len, v[1] * s / len, v[2] * s / len];
+        let s = 1 / len;
+        if (metric === -1 && v[0] < 0) s = -s;
+        return [v[0] * s, v[1] * s, v[2] * s];
     }
 
     static tRef(v) {
@@ -56,6 +57,19 @@ export class GeometryMath {
             v[0] * M[1][0] + v[1] * M[1][1] + v[2] * M[1][2],
             v[0] * M[2][0] + v[1] * M[2][1] + v[2] * M[2][2]
         ];
+    }
+
+    static multMatMat(M, N) {
+        const L = [];
+        for (let i = 0; i < 3; i++) {
+            let row = [];
+            for (let j = 0; j < 3; j++) {
+                let e = 0; for (let k = 0; k < 3; k++) e += M[i][k] * N[k][j];
+                row.push(e);
+            }
+            L.push(row);
+        }
+        return L;
     }
 
     /**

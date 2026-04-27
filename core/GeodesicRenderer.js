@@ -10,6 +10,22 @@ export class GeodesicRenderer {
      * Draws a hyperbolic segment PQ using the Vertex-Split Plan with Cubic Beziers.
      */
     drawSegment(ctx, P, Q, k, zoom, metric) {
+        // 0. Equator Split for Spherical Geodesics crossing the horizon
+        if (metric === 1 && P[0] * Q[0] < -EPSILON) {
+            const n = GeometryMath.cross(P, Q);
+            const m = GeometryMath.cross(n, [1, 0, 0]);
+            const magM = Math.sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+            if (magM > EPSILON) {
+                let E = [0, m[1] / magM, m[2] / magM];
+                const sum = [P[0] + Q[0], P[1] + Q[1], P[2] + Q[2]];
+                if (E[1] * sum[1] + E[2] * sum[2] < 0) E = [0, -E[1], -E[2]];
+                
+                this.drawSegment(ctx, P, E, k, zoom, metric);
+                this.drawSegment(ctx, E, Q, k, zoom, metric);
+                return;
+            }
+        }
+
         const n = GeometryMath.cross(P, Q); // Plane normal
         
         // 1. Straight Line Fast-Path (Metric 0, Klein model, or line through origin)
@@ -34,8 +50,15 @@ export class GeodesicRenderer {
         let V = null;
 
         if (inner < 0 || (metric === 1 && inner > 0)) {
-            const s = (vRaw[0] < 0 ? -1 : 1) / Math.sqrt(Math.abs(inner));
+            let s = 1 / Math.sqrt(Math.abs(inner));
             V = [vRaw[0] * s, vRaw[1] * s, vRaw[2] * s];
+            
+            // Correct orientation of the split vertex
+            if (metric === -1) {
+                if (V[0] < 0) V = [-V[0], -V[1], -V[2]];
+            } else {
+                if (P[0] * V[0] + P[1] * V[1] + P[2] * V[2] < 0) V = [-V[0], -V[1], -V[2]];
+            }
 
             // 3. Betweenness check (Do P and Q lie on opposite sides of the vertex V?)
             const dotP = P[1] * m[1] + P[2] * m[2];
@@ -94,24 +117,23 @@ export class GeodesicRenderer {
         const tA = this.getScreenTangent(A, TA, k, zoom, metric);
         const tB = this.getScreenTangent(B, TB, k, zoom, metric);
 
-        // 2. Find the 2D intersection C of the two tangent lines
-        // Line A: Ap + t*tA, Line B: Bp + s*tB
-        const ctrl = this.getIntersect(Ap, tA, Bp, tB);
-        
-        // Fallback to straight line if tangents are parallel or intersection fails
-        if (!ctrl) {
-            ctx.lineTo(Bp.u, Bp.v);
-            return;
+        // 2. Optimal rule for mapping arc length to Cubic Bezier control points
+        let alpha;
+        if (metric === 1) {
+            // Exact Bezier approximation for a circular arc
+            alpha = (4 / 3) * Math.tan(d / 4);
+        } else {
+            // Vertex-split approximation for hyperbolic geodesics
+            alpha = d / 3;
         }
-
-        // 3. The 2/3 Rule for converting a quadratic conic to a cubic Bezier
+        
         const cp1 = {
-            u: Ap.u + (2/3) * (ctrl.u - Ap.u),
-            v: Ap.v + (2/3) * (ctrl.v - Ap.v)
+            u: Ap.u + alpha * tA[0],
+            v: Ap.v + alpha * tA[1]
         };
         const cp2 = {
-            u: Bp.u + (2/3) * (ctrl.u - Bp.u),
-            v: Bp.v + (2/3) * (ctrl.v - Bp.v)
+            u: Bp.u + alpha * tB[0],
+            v: Bp.v + alpha * tB[1]
         };
 
         ctx.bezierCurveTo(
@@ -125,26 +147,18 @@ export class GeodesicRenderer {
      * Projects a 3D manifold tangent vector to 2D screen tangent space.
      */
     getScreenTangent(v, T, k, zoom, metric) {
+        if (metric !== -1) {
+            const factor = this.projector.r * zoom;
+            return [factor * T[1], -factor * T[2]];
+        }
         // Denominator logic must match Projector.project
-        const d = (metric === -1) ? (v[0] + k) : 1;
+        const d = v[0] + k;
         const factor = (this.projector.r * zoom) / (d * d);
         // Derivative of P(v) = [v1*f, -v2*f] w.r.t parameter s
         return [
             factor * (T[1] * d - v[1] * T[0]),
             -factor * (T[2] * d - v[2] * T[0])
         ];
-    }
-
-    /**
-     * Finds the intersection of two 2D rays: p1 + t*v1 and p2 + s*v2
-     */
-    getIntersect(p1, v1, p2, v2) {
-        const det = v2[0] * v1[1] - v2[1] * v1[0];
-        if (Math.abs(det) < 1e-6) return null; // Parallel
-
-        const t = (v2[0] * (p2.v - p1.v) - v2[1] * (p2.u - p1.u)) / det;
-        // Return the intersection point
-        return { u: p1.u + t * v1[0], v: p1.v + t * v1[1] };
     }
 
     lighten(hex) {
