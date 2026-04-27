@@ -287,22 +287,68 @@ export class GeneratorFactory {
     }
 
     static getPillow(type, p) {
-        let a, b, c, s1, s2, m, ns2;
-        const av = p.map(n => n > 0 ? Math.PI / n : n / 2);
+        let s1, s2, m, ns2, mid1, vert1, vert2, myMat, myShape;
+
         if (type === "P6") {
-            s1 = this.hSolve3Ang(av[0], av[2], av[1]); s2 = this.hSolve3Ang(av[0], av[1], av[2]);
-        } else if (type === "P7") {
-            s1 = this.hSolve2Ang(av[0], av[1], av[2]); s2 = this.hSolve2Ang(av[0], av[2], av[1]);
-        } else if (type === "P8") {
-            s1 = this.hSolve1Ang(av[0], av[1], av[2]); s2 = this.hSolve1Ang(av[1], av[0], av[2]);
+            const a1 = Math.PI / p[0], a2 = Math.PI / p[1], a3 = Math.PI / p[2];
+            s1 = this.hSolve3Ang(a1, a3, a2);
+            s2 = this.hSolve3Ang(a1, a2, a3);
+            m = this.hIsomSeg2Seg(s2[0], s2[2], s1[0], s1[1]);
+            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
+            myShape = [ns2[0], ns2[1], ns2[2], s1[2]];
+            mid1 = this.hMidPoint(myShape[3], myShape[0]);
+            myMat = this.hIsomSeg2Seg(myShape[2], myShape[3], myShape[2], myShape[1]);
+            vert1 = GeometryMath.multMatVect(myMat, mid1);
+            myShape = [myShape[0], myShape[1], vert1, myShape[2], mid1];
+            mid1 = this.hMidPoint(myShape[0], myShape[1]);
+            return [myShape[0], mid1, myShape[1], myShape[2], myShape[3], myShape[4]];
+        } 
+        else if (type === "P7") {
+            const l1 = p[0] / 2, a2 = Math.PI / p[1], a3 = Math.PI / p[2];
+            s1 = this.hSolve2Ang(l1, a2, a3);
+            s2 = this.hSolve2Ang(l1, a3, a2);
+            m = this.hIsomSeg2Seg(s2[0], s2[3], s1[1], s1[2]);
+            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
+            myShape = [ns2[1], ns2[2], ns2[3], s1[3], s1[0]];
+            mid1 = this.hMidPoint(myShape[3], myShape[4]);
+            myMat = this.hIsomSeg2Seg(myShape[2], myShape[3], myShape[2], myShape[1]);
+            vert1 = GeometryMath.multMatVect(myMat, mid1);
+            myShape = [myShape[4], myShape[0], myShape[1], vert1, myShape[2], mid1];
+            mid1 = this.hMidPoint(myShape[1], myShape[2]);
+            return [myShape[0], myShape[1], mid1, myShape[2], myShape[3], myShape[4], myShape[5]];
+        } 
+        else if (type === "P8") {
+            const l1 = p[0] / 2, l2 = p[1] / 2, a3 = Math.PI / p[2];
+            s1 = this.hSolve1Ang(l1, l2, a3);
+            s2 = this.hSolve1Ang(l2, l1, a3);
+            m = this.hIsomSeg2Seg(s2[3], s2[4], s1[0], s1[4]);
+            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
+            myShape = [s1[1], s1[2], s1[3], s1[4], ns2[0], ns2[1], ns2[2]];
+            mid1 = this.hMidPoint(myShape[5], myShape[6]);
+            myMat = this.hIsomSeg2Seg(myShape[3], myShape[4], myShape[3], myShape[2]);
+            vert1 = GeometryMath.multMatVect(myMat, mid1);
+            vert2 = GeometryMath.multMatVect(myMat, myShape[5]);
+            myShape = [myShape[6], myShape[0], myShape[1], vert2, vert1, myShape[3], mid1];
+            mid1 = this.hMidPoint(myShape[1], myShape[2]);
+            return [myShape[0], myShape[1], mid1, myShape[2], myShape[3], myShape[4], myShape[5], myShape[6]];
         } else { // P9
-            s1 = this.hSolve0Ang(av[0], av[1], av[2]); s2 = this.hSolve0Ang(av[1], av[0], av[2]);
+            const l1 = p[0] / 2, l2 = p[1] / 2, l3 = p[2] / 2;
+            s1 = this.hSolve0Ang(l1, l2, l3);
+            s2 = this.hSolve0Ang(l2, l1, l3);
+            m = this.hIsomSeg2Seg(s2[1], s2[2], s1[2], s1[1]);
+            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
+            myShape = [ns2[3], ns2[4], ns2[5], ns2[0], s1[3], s1[4], s1[5], s1[0]];
+            mid1 = this.hMidPoint(myShape[6], myShape[7]);
+            myMat = this.hIsomSeg2Seg(myShape[4], myShape[5], myShape[3], myShape[2]);
+            vert1 = GeometryMath.multMatVect(myMat, mid1);
+            vert2 = GeometryMath.multMatVect(myMat, myShape[6]);
+            myShape = [myShape[7], myShape[0], myShape[1], vert2, vert1, myShape[3], myShape[4], mid1];
+            const myLine = this.points2Line(myShape[5], myShape[6]);
+            myShape[5] = this.hFootOfPerp(myShape[4], myLine);
+            myShape[6] = this.hFootOfPerp(myShape[7], myLine);
+            mid1 = this.hMidPoint(myShape[1], myShape[2]);
+            return [myShape[0], myShape[1], mid1, myShape[2], myShape[3], myShape[4], myShape[5], myShape[6], myShape[7]];
         }
-        m = this.hIsomSeg2Seg(s2[0], s2[s2.length - 1], s1[0], s1[1]);
-        ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
-        const myShape = [...ns2, ...s1.slice(2).reverse()];
-        const mid1 = this.hMidPoint(myShape[0], myShape[1]);
-        return [myShape[0], mid1, ...myShape.slice(1)];
     }
 
     // --- The Four Fundamental Hyperbolic Solvers ---
@@ -328,13 +374,12 @@ export class GeneratorFactory {
         const sideAT = (Math.cos(gamma) + Math.cosh(alpha) * Math.cos(beta)) / Math.sinh(alpha);
         const sideAX = Math.cos(beta);
         const sideA = [sideAT, sideAX, Math.sqrt(Math.max(0, -sideAX * sideAX + sideAT * sideAT + 1))];
-        const poleB = GeometryMath.tRef(sideB);
-        const segAlpha = this.intersect(poleB, sideC, -1);
+        const segAlpha = this.intersect(sideB, sideC, -1);
         return [
-            this.intersect(segAlpha, poleB, -1),
+            this.intersect(segAlpha, sideB, -1),
             this.intersect(segAlpha, sideC, -1),
             this.intersect(sideC, sideA, -1),
-            this.intersect(sideA, poleB, -1)
+            this.intersect(sideA, sideB, -1)
         ];
     }
 
@@ -345,15 +390,14 @@ export class GeneratorFactory {
         const sideAT = (Math.cos(gamma) + Math.cosh(alpha) * Math.cosh(beta)) / Math.sinh(alpha);
         const sideAX = Math.cosh(beta);
         const sideA = [sideAT, sideAX, Math.sqrt(Math.max(0, -sideAX * sideAX + sideAT * sideAT + 1))];
-        const poleB = GeometryMath.tRef(sideB);
-        const segAlpha = this.intersect(poleB, sideC, -1);
+        const segAlpha = this.intersect(sideB, sideC, -1);
         const segBeta = this.intersect(sideC, sideA, -1);
         return [
-            this.intersect(segAlpha, poleB, -1),
+            this.intersect(segAlpha, sideB, -1),
             this.intersect(segAlpha, sideC, -1),
             this.intersect(segBeta, sideC, -1),
             this.intersect(segBeta, sideA, -1),
-            this.intersect(sideA, poleB, -1)
+            this.intersect(sideA, sideB, -1)
         ];
     }
 
@@ -364,17 +408,16 @@ export class GeneratorFactory {
         const sideAT = (Math.cosh(gamma) + Math.cosh(alpha) * Math.cosh(beta)) / Math.sinh(alpha);
         const sideAX = Math.cosh(beta);
         const sideA = [sideAT, sideAX, Math.sqrt(Math.max(0, -sideAX * sideAX + sideAT * sideAT + 1))];
-        const poleB = GeometryMath.tRef(sideB);
-        const segAlpha = this.intersect(poleB, sideC, -1);
+        const segAlpha = this.intersect(sideB, sideC, -1);
         const segBeta = this.intersect(sideC, sideA, -1);
-        const segGamma = this.intersect(sideA, poleB, -1);
+        const segGamma = this.intersect(sideA, sideB, -1);
         return [
-            this.intersect(segAlpha, poleB, -1),
+            this.intersect(segAlpha, sideB, -1),
             this.intersect(segAlpha, sideC, -1),
             this.intersect(segBeta, sideC, -1),
             this.intersect(segBeta, sideA, -1),
             this.intersect(segGamma, sideA, -1),
-            this.intersect(segGamma, poleB, -1)
+            this.intersect(segGamma, sideB, -1)
         ];
     }
 
@@ -386,15 +429,15 @@ export class GeneratorFactory {
             R = this.vectPlus(this.scalarVect(Math.cosh(td), R0), this.scalarVect(Math.sinh(td), V));
             S = this.vectPlus(this.scalarVect(Math.cosh(td + d), R0), this.scalarVect(Math.sinh(td + d), V));
         }
-        if (this.hDist(P, R) < EPSILON) {
-            if (this.hDist(Q, S) < EPSILON) return [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        if (this.hDist(P, R) < 1e-5) {
+            if (this.hDist(Q, S) < 1e-5) return [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
             const m1 = this.hFlipMat(Q, S);
             const m2 = this.hReflMat(this.points2Line(R, S));
             return this.multMatMat(m2, m1);
         }
         const m1 = this.hReflMat(this.vectMinus(P, R));
         const Qp = GeometryMath.multMatVect(m1, Q);
-        const m2 = (this.hDist(S, Qp) < EPSILON * 1000) ? this.hReflMat(this.points2Line(R, S)) : this.hReflMat(this.vectMinus(S, Qp));
+        const m2 = (this.hDist(S, Qp) < 1e-4) ? this.hReflMat(this.points2Line(R, S)) : this.hReflMat(this.vectMinus(S, Qp));
         return this.multMatMat(m2, m1);
     }
 
@@ -483,9 +526,9 @@ export class GeneratorFactory {
     }
 
     static points2Line(P, Q) {
-        const L = [-P[0], P[1], P[2]], R = [-Q[0], Q[1], Q[2]], res = GeometryMath.cross(L, R);
+        const res = GeometryMath.cross(P, Q);
         const d = Math.sinh(this.hDist(P, Q));
-        return [res[0] / d, res[1] / d, res[2] / d];
+        return [-res[0] / d, res[1] / d, res[2] / d];
     }
 
     static vectMinus(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
