@@ -16,7 +16,8 @@ export class GeneratorFactory {
             orbifoldRes.handle,
             orbifoldRes.crosscap,
             orbifoldRes.cones,
-            orbifoldRes.kalis
+            orbifoldRes.kalis,
+            metric
         );
 
         // A. Build gluing map
@@ -51,7 +52,7 @@ export class GeneratorFactory {
      * Ported from legacy orbi2Atoms().
      * Decomposes complex topology into Sheets (S), Pillows (P), and P-Cases (C).
      */
-    static orbi2Atoms(handle, crosscap, cones, kalis) {
+    static orbi2Atoms(handle, crosscap, cones, kalis, metric) {
         let stepEdgeCount = 0;
         const stepEdges = [0];
         const params = [0];
@@ -117,41 +118,34 @@ export class GeneratorFactory {
                 }
             }
 
-            // Step 1: Join multiple kaleidoscopes (Already handled above)
-            const innerStart = stepEdgeCount;
-
-            // Step 4: Convert '2' cones to folds if mirrors exist
-            for (let i = 0; i < newCone.length; i++) {
-                if (newCone[i] === 2) {
-                    newCone.splice(i, 1);
-                    stepEdgeCount++;
-                    newKali.push(-stepEdgeCount);
-                    stepEdges.push(4); params.push([2]);
-                    i--;
-                }
-            }
-
-            // Step 6: Consolidate '22' mirror corners
-            for (let i = 0; i < newKali.length - 1; i++) {
-                if (newKali[i] === 2 && newKali[i + 1] === 2) {
-                    stepEdgeCount++;
-                    newKali.splice(i, 2, -stepEdgeCount);
-                    stepEdges.push(6); params.push([2]);
-                }
-            }
-
             const firstInnerMatch = stepEdgeCount;
+
+            // NEW STOP CHECKS FOR E AND S (Kalis):
+            if (metric === 0 && newKali.length === 2) {
+                atomList.push(["R4K", newKali[0], newKali[1]]);
+                return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch };
+            }
+            if (metric === 1 && newKali.length === 2) {
+                atomList.push(["T3K", newKali[0], newKali[1]]);
+                return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch };
+            }
 
             // Step 7: Cone & Kali mixing (P-Cases)
             if (newCone.length === 1 && newKali.length === 1) {
-                atomList.push([this.findPCase(newCone[0], newKali[0]), newCone[0], newKali[0]]);
+                if (metric === 0) atomList.push(["R4C", newCone[0], newKali[0]]);
+                else if (metric === 1) atomList.push(["T3C", newCone[0], newKali[0]]);
+                else atomList.push([this.findPCase(newCone[0], newKali[0]), newCone[0], newKali[0]]);
             } else {
                 for (let i = 0; i < newCone.length; i++) {
                     if (i === newCone.length - 1 && newKali.length === 1) {
-                        atomList.push([this.findPCase(newCone[i], newKali[0]), newCone[i], newKali[0]]);
+                        if (metric === 0) atomList.push(["R4C", newCone[i], newKali[0]]);
+                        else if (metric === 1) atomList.push(["T3C", newCone[i], newKali[0]]);
+                        else atomList.push([this.findPCase(newCone[i], newKali[0]), newCone[i], newKali[0]]);
                     } else {
                         stepEdgeCount++;
-                        atomList.push([this.findPCase(newCone[i], -stepEdgeCount), newCone[i], -stepEdgeCount]);
+                        if (metric === 0) atomList.push(["R4C", newCone[i], -stepEdgeCount]);
+                        else if (metric === 1) atomList.push(["T3C", newCone[i], -stepEdgeCount]);
+                        else atomList.push([this.findPCase(newCone[i], -stepEdgeCount), newCone[i], -stepEdgeCount]);
                         newKali.push(-stepEdgeCount);
                         stepEdges.push(7); params.push([2]);
                     }
@@ -273,10 +267,22 @@ export class GeneratorFactory {
     }
 
     static getAtom(type, p, metric) {
+        if (type.startsWith("R4")) return this.getRectangle(type, p, metric);
+        if (type.startsWith("T3")) return this.getTriangle(type, p, metric);
         if (type[0] === "S") return this.getSheet(type, p, metric);
         if (type[0] === "C") return this.getPCase(type, p, metric);
         if (type[0] === "P") return this.getPillow(type, p, metric); 
         return this.solve3Ang(Math.PI / 2, Math.PI / 2, Math.PI / 2, metric);
+    }
+
+    static getRectangle(type, p, metric) {
+        return [[1, -0.5, -0.5], [1, 0.5, -0.5], [1, 0.5, 0.5], [1, -0.5, 0.5]];
+    }
+
+    static getTriangle(type, p, metric) {
+        let n = (p[0] > 0) ? p[0] : ((p[1] > 0) ? p[1] : 3);
+        if (type.startsWith("T3K")) return this.solve3Ang(Math.PI / n, Math.PI / 2, Math.PI / 2, metric);
+        return this.solve3Ang(2 * Math.PI / n, Math.PI / 2, Math.PI / 2, metric);
     }
 
     static getSheet(type, p, metric) {
@@ -509,6 +515,8 @@ export class GeneratorFactory {
     }
 
     static findJoinCoords(type, idx) {
+        if (type.startsWith("R")) return (idx === 1) ? 0 : 2;
+        if (type.startsWith("T")) return 0;
         if (type.startsWith("S")) return (type === "S3") ? 0 : 2 * idx - 2;
         if (type.startsWith("C")) {
             if (type === "C3") return 0;
@@ -520,6 +528,27 @@ export class GeneratorFactory {
     }
 
     static atomEdge(type, vertNum) {
+        if (type === "R4C") {
+            if (vertNum === 1) return [3, true];
+            if (vertNum === 3) return [1, true];
+            return -1;
+        }
+        if (type === "R4K") {
+            if (vertNum === 1) return [1, false];
+            if (vertNum === 3) return [3, false];
+            return -1;
+        }
+        if (type === "T3C") {
+            if (vertNum === 1) return [2, false];
+            if (vertNum === 2) return [1, false];
+            return -1;
+        }
+        if (type === "T3K") {
+            if (vertNum === 1) return [1, false];
+            if (vertNum === 2) return [2, false];
+            return -1;
+        }
+
         switch (type) {
             case "S3": return [vertNum, false];
             case "S4": if (vertNum === 0) return -1; return [vertNum, false];
@@ -674,7 +703,7 @@ export class GeneratorFactory {
             } else {
                 switch (stepType) {
                     case 4: case 5: allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qi, Pi, 0, metric)); break;
-                    case 6: allGenMats.push(this.reflMat(this.points2Line(Pi, Qi, metric), metric)); break;
+                    case 6: case 7: allGenMats.push(this.reflMat(this.points2Line(Pi, Qi, metric), metric)); break;
                     case 2: {
                         let mid1 = this.geomMidPoint(Pi, Qi, metric);
                         allGenMats.push(this.isomSeg2SegFlip(Pi, mid1, mid1, Qi, metric));
