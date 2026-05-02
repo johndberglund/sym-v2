@@ -180,16 +180,6 @@ export class GeneratorFactory {
             // No kaleidoscopes: Decompose cones into Pillows (P)
             newCone.sort((a, b) => b - a);
             
-            // Consolidate '22' cones
-            for (let i = 0; i < newCone.length - 1; i++) {
-                if (newCone[i] === 2 && newCone[i+1] === 2) {
-                    stepEdgeCount++;
-                    newCone.splice(i, 2, -stepEdgeCount);
-                    stepEdges.push(5);
-                    params.push([2]);
-                }
-            }
-            newCone.sort((a, b) => b - a);
             const firstInnerMatch = stepEdgeCount;
 
             if (newCone.length === 3) {
@@ -256,9 +246,23 @@ export class GeneratorFactory {
                 const nVerts = shape.length;
                 const nAnchorVerts = atomPtList[anchor[0]].length;
 
+                const currentP1 = shape[current[1]];
+                const currentP2 = shape[(current[1] + 1) % nVerts];
+                const anchorP1 = atomPtList[anchor[0]][(anchor[1] + 1) % nAnchorVerts];
+                const anchorP2 = atomPtList[anchor[0]][anchor[1]];
+
+                if (metric === 0) {
+                    const lenC = this.geomDist(currentP1, currentP2, 0);
+                    const lenA = this.geomDist(anchorP1, anchorP2, 0);
+                    if (lenC > 1e-6) {
+                        const scale = lenA / lenC;
+                        shape = shape.map(v => [1, currentP1[1] + (v[1] - currentP1[1]) * scale, currentP1[2] + (v[2] - currentP1[2]) * scale]);
+                    }
+                }
+
                 const mat = this.isomSeg2Seg(
-                    shape[current[1]], shape[(current[1] + 1) % nVerts],
-                    atomPtList[anchor[0]][(anchor[1] + 1) % nAnchorVerts], atomPtList[anchor[0]][anchor[1]],
+                    currentP1, currentP2,
+                    anchorP1, anchorP2,
                     struct.params[j][1] || 0, metric
                 );
                 shape = shape.map(v => GeometryMath.multMatVect(mat, v));
@@ -294,93 +298,55 @@ export class GeneratorFactory {
     }
 
     static getPillow(type, p, metric) {
-        let s1, s2, m, ns2, mid1, vert1, vert2, myMat, myShape;
+        let s1, s2, m, mid1, mid2, vert1, vert2, myMat;
 
-        if (metric !== -1) { // Euclidean or Spherical Pillow
-            // For E/S, pillows are simple kites (two triangles). The complex
-            // folding logic for hyperbolic pillows creates self-intersecting
-            // polygons ("weird angles") in E/S.
-            // We will construct a simple convex polygon that has the correct
-            // number of vertices required by the topology, which will look
-            // visually correct even if the internal edge pairings are not
-            // geometrically perfect for tiling generators yet.
-            if (type === "P6") {
-                const a1 = Math.PI / p[0], a2 = Math.PI / p[1], a3 = Math.PI / p[2];
-                s1 = this.solve3Ang(a1, a3, a2, metric);
-                s2 = this.solve3Ang(a1, a2, a3, metric);
-
-                // Glue along the common edge
-                m = this.isomSeg2Seg(s2[0], s2[2], s1[0], s1[1], 0, metric);
-                ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
-
-                // Form a convex hexagon from the four points of the resulting kite
-                const p1 = s1[0], p2 = ns2[1], p3 = s1[1], p4 = s1[2];
-                return [p1, this.geomMidPoint(p1, p2, metric), p2, p3, p4, this.geomMidPoint(p4, p1, metric)];
-            }
-            // Fallback for other pillows (P7-P9) which don't typically appear in simple E/S groups.
-            return this.solve3Ang(Math.PI/3, Math.PI/3, Math.PI/3, metric);
-        }
-
-        // Hyperbolic Pillow logic
         if (type === "P6") {
             const a1 = Math.PI / p[0], a2 = Math.PI / p[1], a3 = Math.PI / p[2];
             s1 = this.solve3Ang(a1, a3, a2, metric);
-            s2 = this.solve3Ang(a1, a2, a3, metric);
-            m = this.isomSeg2Seg(s2[0], s2[2], s1[0], s1[1], 0, metric);
-            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
-            myShape = [ns2[0], ns2[1], ns2[2], s1[2]];
-            mid1 = this.geomMidPoint(myShape[3], myShape[0], metric);
-            myMat = this.isomSeg2Seg(myShape[2], myShape[3], myShape[2], myShape[1], 0, metric);
+            m = this.isomSeg2SegFlip(s1[0], s1[1], s1[0], s1[1], metric);
+            s2 = s1.map(v => GeometryMath.multMatVect(m, v));
+            mid1 = this.geomMidPoint(s1[0], s1[2], metric);
+            mid2 = this.geomMidPoint(s2[0], s2[2], metric);
+            myMat = this.isomSeg2Seg(s1[2], s1[1], s2[2], s2[1], 0, metric);
             vert1 = GeometryMath.multMatVect(myMat, mid1);
-            myShape = [myShape[0], myShape[1], vert1, myShape[2], mid1];
-            mid1 = this.geomMidPoint(myShape[0], myShape[1], metric);
-            return [myShape[0], mid1, myShape[1], myShape[2], myShape[3], myShape[4]];
+            return [s2[0], mid2, s2[2], vert1, s2[1], mid1];
         } 
         else if (type === "P7") {
             const l1 = p[0] / 2, a2 = Math.PI / p[1], a3 = Math.PI / p[2];
             s1 = this.solve2Ang(l1, a2, a3, metric);
-            s2 = this.solve2Ang(l1, a3, a2, metric);
-            m = this.isomSeg2Seg(s2[0], s2[3], s1[1], s1[2], 0, metric);
-            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
-            myShape = [ns2[1], ns2[2], ns2[3], s1[3], s1[0]];
-            mid1 = this.geomMidPoint(myShape[3], myShape[4], metric);
-            myMat = this.isomSeg2Seg(myShape[2], myShape[3], myShape[2], myShape[1], 0, metric);
+            m = this.isomSeg2SegFlip(s1[1], s1[2], s1[1], s1[2], metric);
+            s2 = s1.map(v => GeometryMath.multMatVect(m, v));
+            mid1 = this.geomMidPoint(s1[3], s1[0], metric);
+            mid2 = this.geomMidPoint(s2[0], s2[3], metric);
+            myMat = this.isomSeg2Seg(s1[2], s1[3], s2[2], s2[3], 0, metric);
             vert1 = GeometryMath.multMatVect(myMat, mid1);
-            myShape = [myShape[4], myShape[0], myShape[1], vert1, myShape[2], mid1];
-            mid1 = this.geomMidPoint(myShape[1], myShape[2], metric);
-            return [myShape[0], myShape[1], mid1, myShape[2], myShape[3], myShape[4], myShape[5]];
+            return [s1[0], s2[0], mid2, s2[3], vert1, s1[2], mid1];
         } 
         else if (type === "P8") {
             const l1 = p[0] / 2, l2 = p[1] / 2, a3 = Math.PI / p[2];
             s1 = this.solve1Ang(l1, l2, a3, metric);
-            s2 = this.solve1Ang(l2, l1, a3, metric);
-            m = this.isomSeg2Seg(s2[3], s2[4], s1[0], s1[4], 0, metric);
-            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
-            myShape = [s1[1], s1[2], s1[3], s1[4], ns2[0], ns2[1], ns2[2]];
-            mid1 = this.geomMidPoint(myShape[5], myShape[6], metric);
-            myMat = this.isomSeg2Seg(myShape[3], myShape[4], myShape[3], myShape[2], 0, metric);
+            m = this.isomSeg2SegFlip(s1[0], s1[4], s1[0], s1[4], metric);
+            s2 = s1.map(v => GeometryMath.multMatVect(m, v));
+            mid1 = this.geomMidPoint(s2[1], s2[2], metric);
+            mid2 = this.geomMidPoint(s1[1], s1[2], metric);
+            myMat = this.isomSeg2Seg(s1[4], s2[3], s1[4], s1[3], 0, metric);
             vert1 = GeometryMath.multMatVect(myMat, mid1);
-            vert2 = GeometryMath.multMatVect(myMat, myShape[5]);
-            myShape = [myShape[6], myShape[0], myShape[1], vert2, vert1, myShape[3], mid1];
-            mid1 = this.geomMidPoint(myShape[1], myShape[2], metric);
-            return [myShape[0], myShape[1], mid1, myShape[2], myShape[3], myShape[4], myShape[5], myShape[6]];
+            vert2 = GeometryMath.multMatVect(myMat, s2[2]);
+            return [s2[1], s1[1], mid2, s1[2], vert2, vert1, s1[4], mid1];
         } else { // P9
             const l1 = p[0] / 2, l2 = p[1] / 2, l3 = p[2] / 2;
             s1 = this.solve0Ang(l1, l2, l3, metric);
-            s2 = this.solve0Ang(l2, l1, l3, metric);
-            m = this.isomSeg2Seg(s2[1], s2[2], s1[2], s1[1], 0, metric);
-            ns2 = s2.map(v => GeometryMath.multMatVect(m, v));
-            myShape = [ns2[3], ns2[4], ns2[5], ns2[0], s1[3], s1[4], s1[5], s1[0]];
-            mid1 = this.geomMidPoint(myShape[6], myShape[7], metric);
-            myMat = this.isomSeg2Seg(myShape[4], myShape[5], myShape[3], myShape[2], 0, metric);
+            m = this.isomSeg2SegFlip(s1[1], s1[2], s1[1], s1[2], metric);
+            s2 = s1.map(v => GeometryMath.multMatVect(m, v));
+            mid1 = this.geomMidPoint(s1[5], s1[0], metric);
+            mid2 = this.geomMidPoint(s2[0], s2[5], metric);
+            myMat = this.isomSeg2Seg(s1[3], s1[4], s2[3], s2[4], 0, metric);
             vert1 = GeometryMath.multMatVect(myMat, mid1);
-            vert2 = GeometryMath.multMatVect(myMat, myShape[6]);
-            myShape = [myShape[7], myShape[0], myShape[1], vert2, vert1, myShape[3], myShape[4], mid1];
-            const myLine = this.points2Line(myShape[5], myShape[6], metric);
-            myShape[5] = this.geomFootOfPerp(myShape[4], myLine, metric);
-            myShape[6] = this.geomFootOfPerp(myShape[7], myLine, metric);
-            mid1 = this.geomMidPoint(myShape[1], myShape[2], metric);
-            return [myShape[0], myShape[1], mid1, myShape[2], myShape[3], myShape[4], myShape[5], myShape[6], myShape[7]];
+            vert2 = GeometryMath.multMatVect(myMat, s1[5]);
+            const myLine = this.points2Line(s2[3], s1[3], metric);
+            const foot1 = this.geomFootOfPerp(vert1, myLine, metric);
+            const foot2 = this.geomFootOfPerp(mid1, myLine, metric);
+            return [s1[0], s2[0], mid2, s2[5], vert2, vert1, foot1, foot2, mid1];
         }
     }
 
@@ -402,7 +368,7 @@ export class GeneratorFactory {
         } else if (metric === 1) {
             sideAT = Math.sqrt(Math.max(0, 1 - sideAX * sideAX - sideAY * sideAY));
         } else {
-            sideAT = -1; // Scale factor for Euclidean (Arbitrary size)
+            sideAT = -0.25; // Scale factor for Euclidean (Arbitrary size)
         }
         const sideA = [sideAT, sideAX, -sideAY];
         return [
@@ -414,8 +380,9 @@ export class GeneratorFactory {
 
     static solve2Ang(alpha, beta, gamma, metric) {
         if (metric === 0) {
-            const l = alpha, a = Math.abs(beta), b = Math.abs(gamma), h = 1.0; 
-            return [[1, l + h/Math.tan(b), h], [1, -h/Math.tan(a), h], [1, 0, 0], [1, l, 0]];
+            const scale = 0.25;
+            const l = alpha * scale, a = Math.abs(beta), b = Math.abs(gamma), h = scale; 
+            return [[1, l + h / Math.tan(b), h], [1, -h / Math.tan(a), h], [1, 0, 0], [1, l, 0]];
         }
         beta = -beta;
         const sideC = [0, 1, 0];
@@ -436,8 +403,9 @@ export class GeneratorFactory {
 
     static solve1Ang(alpha, beta, gamma, metric) {
         if (metric === 0) {
-            const l1 = alpha, l2 = Math.abs(beta), h = 1.0;
-            return [[1, l1, l2 + h], [1, -h, l2 + h], [1, 0, l2], [1, 0, 0], [1, l1, 0]];
+            const scale = 0.25;
+            const l1 = alpha * scale, l2 = Math.abs(beta) * scale, h = scale;
+            return [[1, l1, l2 + h], [1, -scale, l2 + h], [1, 0, l2], [1, 0, 0], [1, l1, 0]];
         }
         beta = -beta;
         const sideC = [0, 1, 0];
@@ -460,8 +428,9 @@ export class GeneratorFactory {
 
     static solve0Ang(alpha, beta, gamma, metric) {
         if (metric === 0) {
-            const l1 = alpha, l2 = Math.abs(beta), l3 = Math.abs(gamma);
-            return [[1, l1, l2+1], [1, -1, l2+1], [1, 0, l2], [1, 0, 0], [1, l1, 0], [1, l1+1, l2/2]];
+            const scale = 0.25;
+            const l1 = alpha * scale, l2 = Math.abs(beta) * scale, l3 = Math.abs(gamma) * scale;
+            return [[1, l1, l2 + scale], [1, -scale, l2 + scale], [1, 0, l2], [1, 0, 0], [1, l1, 0], [1, l1 + scale, l2 / 2]];
         }
         beta = -beta;
         const sideC = [0, 1, 0];
@@ -785,7 +754,7 @@ export class GeneratorFactory {
         }
         const d = this.geomDist(P, Q, metric);
         const sd = this.s(d, metric);
-        return [-res[0] / sd, res[1] / sd, res[2] / sd];
+        return [metric === -1 ? -res[0] / sd : res[0] / sd, res[1] / sd, res[2] / sd];
     }
 
     static intersect(n1, n2, metric) {
