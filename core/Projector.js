@@ -96,6 +96,10 @@ export class Projector {
             const r2Clamped = Math.min(1, r2);
             const z_abs = Math.sqrt(1 - r2Clamped);
             const z = (backFace ? -z_abs : z_abs);
+            if (r2 > 1) {
+                const scale = 1 / Math.sqrt(r2);
+                return [z, x_norm * scale, y_norm * scale];
+            }
             return [z, x_norm, y_norm];
         }
     }

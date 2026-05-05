@@ -10,7 +10,21 @@ export class GeodesicRenderer {
      * Draws a hyperbolic segment PQ using the Vertex-Split Plan with Cubic Beziers.
      */
     drawSegment(ctx, P, Q, k, zoom, metric) {
-        // 0. Equator Split for Spherical Geodesics crossing the horizon
+        // 0. Intrinsic Split for Spherical Geodesics (Eliminates Bezier wobbling during rotation)
+        if (metric === 1) {
+            const dotPQ = Math.max(-1, Math.min(1, P[0]*Q[0] + P[1]*Q[1] + P[2]*Q[2]));
+            const d = Math.acos(dotPQ);
+            if (d > 0.4) { // Split if arc is > ~23 degrees
+                const sum = [P[0]+Q[0], P[1]+Q[1], P[2]+Q[2]];
+                const len = Math.sqrt(sum[0]*sum[0] + sum[1]*sum[1] + sum[2]*sum[2]);
+                const M = [sum[0]/len, sum[1]/len, sum[2]/len];
+                this.drawSegment(ctx, P, M, k, zoom, metric);
+                this.drawSegment(ctx, M, Q, k, zoom, metric);
+                return;
+            }
+        }
+
+        // 1. Equator Split for Spherical Geodesics crossing the horizon
         if (metric === 1 && P[0] * Q[0] < -EPSILON) {
             const n = GeometryMath.cross(P, Q);
             const m = GeometryMath.cross(n, [1, 0, 0]);
@@ -28,7 +42,7 @@ export class GeodesicRenderer {
 
         const n = GeometryMath.cross(P, Q); // Plane normal
         
-        // 1. Straight Line Fast-Path (Metric 0, Klein model, or line through origin)
+        // 2. Straight Line Fast-Path (Metric 0, Klein model, or line through origin)
         if (metric === 0 || k === 0 || Math.abs(n[0]) < EPSILON) {
             const Q_prime = this.projector.project(Q, k, zoom, metric);
             ctx.lineTo(Q_prime.u, Q_prime.v);
@@ -41,7 +55,7 @@ export class GeodesicRenderer {
             return;
         }
 
-        // 2. Find Vertex V using triple cross product (point on geodesic closest to origin)
+        // 3. Find Vertex V using triple cross product (point on geodesic closest to origin)
         const m = GeometryMath.cross(n, [1, 0, 0]); // Vector pointing toward the horizon
         const vRaw = GeometryMath.cross(m, n);
         const inner = (metric * vRaw[0] * vRaw[0]) + vRaw[1] * vRaw[1] + vRaw[2] * vRaw[2];
@@ -49,18 +63,14 @@ export class GeodesicRenderer {
         let splitAtVertex = false;
         let V = null;
 
-        if (inner < 0 || (metric === 1 && inner > 0)) {
+        if (metric === -1 && inner < 0) {
             let s = 1 / Math.sqrt(Math.abs(inner));
             V = [vRaw[0] * s, vRaw[1] * s, vRaw[2] * s];
             
             // Correct orientation of the split vertex
-            if (metric === -1) {
-                if (V[0] < 0) V = [-V[0], -V[1], -V[2]];
-            } else {
-                if (P[0] * V[0] + P[1] * V[1] + P[2] * V[2] < 0) V = [-V[0], -V[1], -V[2]];
-            }
+            if (V[0] < 0) V = [-V[0], -V[1], -V[2]];
 
-            // 3. Betweenness check (Do P and Q lie on opposite sides of the vertex V?)
+            // 4. Betweenness check (Do P and Q lie on opposite sides of the vertex V?)
             const dotP = P[1] * m[1] + P[2] * m[2];
             const dotQ = Q[1] * m[1] + Q[2] * m[2];
             if (dotP * dotQ < 0) splitAtVertex = true;

@@ -13,7 +13,7 @@ export class OrbifoldParser {
      */
     parse(handle, crosscap, cones, kalis, dots = 0) {
         // Cones are canonicalized via sorting
-        cones = cones.filter(n => n >= 1 || n === INF);
+        cones = cones.filter(n => n > 1 || n === INF);
         const sortedCones = [...cones].sort((a, b) => b - a);
         const canonicalKalis = this.canonicalizeKalis(kalis);
 
@@ -30,8 +30,15 @@ export class OrbifoldParser {
         };
 
         result.chi = this.calculateChi(result);
-        result.geometry = this.determineGeometry(result.chi);
         
+        // Detect Rosette point-groups early so we can force them to Euclidean plane
+        if (result.handle === 0 && result.crosscap === 0 && result.dots === 0) {
+            if (result.kalis.length === 0 && result.cones.length === 1) result.isRosette = true;
+            if (result.kalis.length === 1 && result.kalis[0].length === 1 && result.cones.length === 0) result.isRosette = true;
+        }
+
+        result.geometry = result.isRosette ? 'E' : this.determineGeometry(result.chi);
+
         // A Frieze group is Euclidean symmetry that includes an infinity component
         result.isFrieze = (result.geometry === 'E') && (
             result.cones.some(n => n === INF) || 
@@ -87,22 +94,16 @@ export class OrbifoldParser {
     validate(res) {
         // Bad Orbifold Rules: p, pq, *p, *pq where p != q are illegal
         // unless there are other features (dots/handles/crosscaps)
+        if (res.isRosette) return true;
+        
         if (res.handle === 0 && res.crosscap === 0 && res.dots === 0) {
             // Cone-only check
             if (res.kalis.length === 0) {
-                if (res.cones.length === 1) {
-                    res.isRosette = true;
-                    return true; // Validated as Rosette (n.)
-                }
                 if (res.cones.length === 2 && res.cones[0] !== res.cones[1]) return this.fail(res, "Bad: pq where p != q");
             }
             // Kali-only check (single boundary)
             if (res.kalis.length === 1 && res.cones.length === 0) {
                 const k = res.kalis[0];
-                if (k.length === 1) {
-                    res.isRosette = true;
-                    return true; // Validated as Rosette (*n.)
-                }
                 if (k.length === 2 && k[0] !== k[1]) return this.fail(res, "Bad: *pq where p != q");
             }
         }

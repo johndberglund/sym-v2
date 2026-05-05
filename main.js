@@ -24,6 +24,8 @@ let posA = [0, 0]; // Screen coordinates
 let posB = [0, 0];
 let posA3d = null; // 3D manifold coordinates
 let posB3d = null;
+let isPanning = false;
+let dragStartHomeMat = null;
 
 const statusEl = document.getElementById('geom-type');
 const stringEl = document.getElementById('orb-string');
@@ -73,7 +75,7 @@ function update() {
     const genRes = GeneratorFactory.generate(res);
     state.modelFD = genRes.vertices || [];
     state.modelAtoms = genRes.atoms || [];
-    state.townMats = genRes.townMats || [];
+    state.yardMats = genRes.yardMats || [];
 
     draw();
 }
@@ -139,10 +141,11 @@ function draw() {
         ctx.setLineDash([]);
     }
 
+    const mats = state.yardMats && state.yardMats.length > 0 ? state.yardMats : [[[1,0,0],[0,1,0],[0,0,1]]];
+
     // 1.5 Draw Model Fundamental Domain (Tracing the identity tile)
     if (state.modelFD && state.modelFD.length > 0) {
-        const mats = state.townMats && state.townMats.length > 0 ? state.townMats : [[[1,0,0],[0,1,0],[0,0,1]]];
-        mats.forEach(M => {
+        mats.forEach((M, idx) => {
             const viewMat = GeometryMath.multMatMat(state.homeMat, M);
             const vv = state.modelFD.map(p => GeometryMath.multMatVect(viewMat, p));
             
@@ -152,37 +155,54 @@ function draw() {
             for (let i = 0; i < vv.length; i++) {
                 renderer.drawSegment(ctx, vv[i], vv[(i + 1) % vv.length], kVal, hZoom, math.metric);
             }
-            ctx.strokeStyle = 'rgba(255, 120, 0, 0.9)'; // Solid Orange
-            ctx.lineWidth = 1.5;
+            if (idx === 0) {
+                ctx.strokeStyle = 'rgba(255, 120, 0, 1.0)'; // Solid Orange for Home
+                ctx.lineWidth = 2.0;
+            } else {
+                ctx.strokeStyle = 'rgba(180, 180, 180, 0.6)'; // Light Grey for Yard
+                ctx.lineWidth = 1.0;
+            }
             ctx.stroke();
         });
     }
 
-    // 2. Render Stored Motifs (Tiled through Home matrix)
+    // 2. Render Stored Motifs (Tiled through Home matrix and Yard matrices)
     ctx.lineWidth = 2;
     state.globalMotifs.forEach(motif => {
         if (motif.type === 'line') {
-            // Map from Model FD space to current Scene Space (Home tile)
-            const P = GeometryMath.multMatVect(state.homeMat, motif.p1);
-            const Q = GeometryMath.multMatVect(state.homeMat, motif.p2);
+            mats.forEach(M => {
+                const viewMat = GeometryMath.multMatMat(state.homeMat, M);
+                const P = GeometryMath.multMatVect(viewMat, motif.p1);
+                const Q = GeometryMath.multMatVect(viewMat, motif.p2);
 
-            ctx.beginPath();
-            const start = projector.project(P, kVal, hZoom, math.metric);
-            ctx.moveTo(start.u, start.v);
-            renderer.drawSegment(ctx, P, Q, kVal, hZoom, math.metric);
-            ctx.strokeStyle = motif.color;
-            ctx.stroke();
+                ctx.beginPath();
+                const start = projector.project(P, kVal, hZoom, math.metric);
+                ctx.moveTo(start.u, start.v);
+                renderer.drawSegment(ctx, P, Q, kVal, hZoom, math.metric);
+                ctx.strokeStyle = motif.color;
+                ctx.stroke();
+            });
         }
     });
 
     // 3. Draw Active Preview
     if (isDrawing && posA3d && posB3d) {
-        ctx.beginPath();
-        const start = projector.project(posA3d, kVal, hZoom, math.metric);
-        ctx.moveTo(start.u, start.v);
-        renderer.drawSegment(ctx, posA3d, posB3d, kVal, hZoom, math.metric);
+        const invHome = GeometryMath.inverse(state.homeMat, math.metric);
+        const P_model = GeometryMath.multMatVect(invHome, posA3d);
+        const Q_model = GeometryMath.multMatVect(invHome, posB3d);
+
         ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-        ctx.stroke();
+        mats.forEach(M => {
+            const viewMat = GeometryMath.multMatMat(state.homeMat, M);
+            const P = GeometryMath.multMatVect(viewMat, P_model);
+            const Q = GeometryMath.multMatVect(viewMat, Q_model);
+
+            ctx.beginPath();
+            const start = projector.project(P, kVal, hZoom, math.metric);
+            ctx.moveTo(start.u, start.v);
+            renderer.drawSegment(ctx, P, Q, kVal, hZoom, math.metric);
+            ctx.stroke();
+        });
     }
 }
 
@@ -251,7 +271,15 @@ zoomSlider.oninput = () => {
 };
 
 // Drawing Handlers
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
 canvas.onmousedown = (e) => {
+    if (e.button === 1 || e.button === 2) { // Middle or Right click to pan
+        isPanning = true;
+        posA3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
+        dragStartHomeMat = state.homeMat;
+        return;
+    }
     posA = [e.offsetX, e.offsetY];
     posA3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
     console.log(`MouseDown: Screen(${posA}) -> 3D(${posA3d ? posA3d.map(n=>n.toFixed(3)) : 'NULL'})`);
@@ -259,6 +287,15 @@ canvas.onmousedown = (e) => {
 };
 
 canvas.onmousemove = (e) => {
+    if (isPanning) {
+        const cur3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
+        if (posA3d && cur3d) {
+            const trans = GeneratorFactory.transMat(posA3d, cur3d, math.metric);
+            state.homeMat = GeometryMath.multMatMat(trans, dragStartHomeMat);
+            draw();
+        }
+        return;
+    }
     if (!isDrawing) return;
     posB = [e.offsetX, e.offsetY];
     posB3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
@@ -266,7 +303,31 @@ canvas.onmousemove = (e) => {
     if (posB3d) draw();
 };
 
-canvas.onmouseup = () => {
+canvas.onmouseup = (e) => {
+    if (e.button === 1 || e.button === 2) {
+        isPanning = false;
+        // Re-orthonormalize the matrix to prevent floating-point drift over many separate pans
+        if (math.metric === 1) {
+            const M = state.homeMat;
+            const r0 = M[0], r1 = M[1], r2 = M[2];
+            
+            const len0 = Math.sqrt(r0[0]*r0[0] + r0[1]*r0[1] + r0[2]*r0[2]);
+            const n0 = [r0[0]/len0, r0[1]/len0, r0[2]/len0];
+            
+            const dot10 = r1[0]*n0[0] + r1[1]*n0[1] + r1[2]*n0[2];
+            const u1 = [r1[0] - dot10*n0[0], r1[1] - dot10*n0[1], r1[2] - dot10*n0[2]];
+            const len1 = Math.sqrt(u1[0]*u1[0] + u1[1]*u1[1] + u1[2]*u1[2]);
+            const n1 = [u1[0]/len1, u1[1]/len1, u1[2]/len1];
+            
+            const n2 = [
+                n0[1]*n1[2] - n0[2]*n1[1],
+                n0[2]*n1[0] - n0[0]*n1[2],
+                n0[0]*n1[1] - n0[1]*n1[0]
+            ];
+            state.homeMat = [n0, n1, n2];
+        }
+        return;
+    }
     if (!isDrawing || !posA3d || !posB3d) { isDrawing = false; return; }
     // Pull back from Scene Space to Model space using inverse of homeMat
     const invHome = GeometryMath.inverse(state.homeMat, math.metric);
