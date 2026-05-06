@@ -37,13 +37,16 @@ export class OrbifoldParser {
             if (result.kalis.length === 1 && result.kalis[0].length === 1 && result.cones.length === 0) result.isRosette = true;
         }
 
-        result.geometry = result.isRosette ? 'E' : this.determineGeometry(result.chi);
+        let baseGeom = this.determineGeometry(result.chi);
 
-        // A Frieze group is Euclidean symmetry that includes an infinity component
-        result.isFrieze = (result.geometry === 'E') && (
+        result.isFrieze = (baseGeom === 'E') && (
             result.cones.some(n => n === INF) || 
             result.kalis.some(list => list.some(n => n === INF))
         );
+
+        if (result.isRosette) result.geometry = 'R';
+        else if (result.isFrieze) result.geometry = 'F';
+        else result.geometry = baseGeom;
 
         result.isValid = this.validate(result);
         result.string = this.toString(result);

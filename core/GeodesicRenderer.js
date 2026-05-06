@@ -9,7 +9,7 @@ export class GeodesicRenderer {
     /**
      * Draws a hyperbolic segment PQ using the Vertex-Split Plan with Cubic Beziers.
      */
-    drawSegment(ctx, P, Q, k, zoom, metric) {
+    drawSegment(ctx, P, Q, k, zoom, metric, zPass = 0) {
         // 0. Intrinsic Split for Spherical Geodesics (Eliminates Bezier wobbling during rotation)
         if (metric === 1) {
             const dotPQ = Math.max(-1, Math.min(1, P[0]*Q[0] + P[1]*Q[1] + P[2]*Q[2]));
@@ -18,8 +18,8 @@ export class GeodesicRenderer {
                 const sum = [P[0]+Q[0], P[1]+Q[1], P[2]+Q[2]];
                 const len = Math.sqrt(sum[0]*sum[0] + sum[1]*sum[1] + sum[2]*sum[2]);
                 const M = [sum[0]/len, sum[1]/len, sum[2]/len];
-                this.drawSegment(ctx, P, M, k, zoom, metric);
-                this.drawSegment(ctx, M, Q, k, zoom, metric);
+                this.drawSegment(ctx, P, M, k, zoom, metric, zPass);
+                this.drawSegment(ctx, M, Q, k, zoom, metric, zPass);
                 return;
             }
         }
@@ -34,8 +34,19 @@ export class GeodesicRenderer {
                 const sum = [P[0] + Q[0], P[1] + Q[1], P[2] + Q[2]];
                 if (E[1] * sum[1] + E[2] * sum[2] < 0) E = [0, -E[1], -E[2]];
                 
-                this.drawSegment(ctx, P, E, k, zoom, metric);
-                this.drawSegment(ctx, E, Q, k, zoom, metric);
+                this.drawSegment(ctx, P, E, k, zoom, metric, zPass);
+                this.drawSegment(ctx, E, Q, k, zoom, metric, zPass);
+                return;
+            }
+        }
+
+        // 1.5 zPass Filtering (ONLY for spherical lines that don't cross equator)
+        if (zPass !== 0 && metric === 1) {
+            const isFront = (P[0] + Q[0]) >= -EPSILON;
+            if ((zPass === 1 && !isFront) || (zPass === -1 && isFront)) {
+                // Skip drawing, but move pen
+                const Q_p = this.projector.project(Q, k, zoom, metric);
+                ctx.moveTo(Q_p.u, Q_p.v);
                 return;
             }
         }

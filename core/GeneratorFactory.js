@@ -9,7 +9,7 @@ export class GeneratorFactory {
      * For now, focuses on the FD vertices for tracing.
      */
     static generate(orbifoldRes, existingStructure = null) {
-        const metric = { 'H': -1, 'E': 0, 'S': 1 }[orbifoldRes.geometry];
+        const metric = { 'H': -1, 'E': 0, 'S': 1, 'F': 0, 'R': 0 }[orbifoldRes.geometry];
         
         // Unified Cayley-Klein Assembly
         const structure = existingStructure || this.orbi2Atoms(orbifoldRes, metric);
@@ -45,6 +45,47 @@ export class GeneratorFactory {
             ];
         });
 
+        // Determine Frieze/Rosette infinity edges
+        let isInfEdge = new Array(borderFD.length).fill(false);
+        if (orbifoldRes.geometry === 'F' || orbifoldRes.geometry === 'R') {
+            for (let i = 0; i < borderFD.length; i++) {
+                let [atomIdx, vertIdx] = borderFD[i];
+                let atom = structure.atomList[atomIdx];
+                let type = atom[0];
+                if (type.startsWith("R3") && vertIdx === 0) isInfEdge[i] = true;
+                if (type.startsWith("R4")) {
+                    if (vertIdx === 0 && atom[1] === INF) isInfEdge[i] = true;
+                    if (vertIdx === 2 && atom[2] === INF) isInfEdge[i] = true;
+                }
+            }
+        }
+
+        let modelFDFill = [];
+        let modelFDSegments = [];
+        let n = modelFD.length;
+        
+        for (let i = 0; i < n; i++) {
+            let P = modelFD[i];
+            let edgeI = i;
+            let edgePrev = (i - 1 + n) % n;
+            
+            if (isInfEdge[edgeI] || isInfEdge[edgePrev]) {
+                if (isInfEdge[edgeI]) {
+                    let prevV = modelFD[edgePrev];
+                    P = [1, prevV[1] + 1000 * (P[1] - prevV[1]), prevV[2] + 1000 * (P[2] - prevV[2])];
+                } else if (isInfEdge[edgePrev]) {
+                    let nextV = modelFD[(i + 1) % n];
+                    P = [1, nextV[1] + 1000 * (P[1] - nextV[1]), nextV[2] + 1000 * (P[2] - nextV[2])];
+                }
+            }
+            modelFDFill.push(P);
+        }
+
+        for (let i = 0; i < n; i++) {
+            if (isInfEdge[i]) continue;
+            modelFDSegments.push([modelFDFill[i], modelFDFill[(i + 1) % n]]);
+        }
+
         // E. Derive the Generators
         const allGenMats = this.buildAllGenMats(modelFD, borderFD, genMaps, structure, metric);
         const genMats = this.deduplicateGenerators(allGenMats, metric);
@@ -55,7 +96,7 @@ export class GeneratorFactory {
         // G. Generate Town (all visible FDs on screen via BFS)
         const townMats = this.buildTownMats(modelFD, genMats, metric);
 
-        return { atoms, vertices: modelFD, structure, genMats, yardMats, townMats, paramPts };
+        return { atoms, vertices: modelFD, structure, genMats, yardMats, townMats, paramPts, modelFDFill, modelFDSegments };
     }
 
     /**

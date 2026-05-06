@@ -5,6 +5,8 @@ export class StateManager {
         // --- The Hierarchy ---
         this.modelOrbifold = null; // The canonical math definition
         this.modelFD = []; // Vertices of the Fundamental Domain [v3, v3, ...]
+        this.modelFDFill = []; // Visually extended FD for filling
+        this.modelFDSegments = []; // Plotted FD boundaries (without infinity edges)
         this.modelAtoms = []; // List of individual atoms [ [v3, v3, v3], ... ]
         this.homeMat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]; // Model -> Home FD Isometry
         this.yardMats = []; // Immediate neighbor matrices (Generators * Home)
