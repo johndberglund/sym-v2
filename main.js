@@ -14,6 +14,7 @@ const ctx = canvas.getContext('2d');
 let projector;
 let renderer;
 let math = new GeometryMath(-1); // Default to Hyperbolic
+let appMode = 'draw'; // 'draw' or 'edit'
 let hZoom = 1.0; // Global magnification factor
 let kVal = 1.0;  // Projection offset (1 = Poincare, 0 = Klein)
 let screenOffX = 0; // Horizontal screen pan
@@ -76,6 +77,9 @@ function update() {
     state.modelFD = genRes.vertices || [];
     state.modelAtoms = genRes.atoms || [];
     state.yardMats = genRes.yardMats || [];
+    state.townMats = genRes.townMats || [];
+    state.paramPts = genRes.paramPts || [];
+    state.modelStructure = genRes.structure;
 
     draw();
 }
@@ -141,9 +145,9 @@ function draw() {
         ctx.setLineDash([]);
     }
 
-    const mats = state.yardMats && state.yardMats.length > 0 ? state.yardMats : [[[1,0,0],[0,1,0],[0,0,1]]];
+    const mats = state.townMats && state.townMats.length > 0 ? state.townMats : [[[1,0,0],[0,1,0],[0,0,1]]];
 
-    // 1.5 Draw Model Fundamental Domain (Tracing the identity tile)
+    // 1.5 Draw Town Fundamental Domains
     if (state.modelFD && state.modelFD.length > 0) {
         mats.forEach((M, idx) => {
             const viewMat = GeometryMath.multMatMat(state.homeMat, M);
@@ -156,17 +160,32 @@ function draw() {
                 renderer.drawSegment(ctx, vv[i], vv[(i + 1) % vv.length], kVal, hZoom, math.metric);
             }
             if (idx === 0) {
-                ctx.strokeStyle = 'rgba(255, 120, 0, 1.0)'; // Solid Orange for Home
+                ctx.fillStyle = 'rgba(245, 245, 220, 1.0)'; // Beige background
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(0, 0, 0, 1.0)'; // Solid Black for Home
                 ctx.lineWidth = 2.0;
             } else {
-                ctx.strokeStyle = 'rgba(180, 180, 180, 0.6)'; // Light Grey for Yard
+                ctx.strokeStyle = 'rgba(180, 180, 180, 0.6)'; // Light Grey for Town
                 ctx.lineWidth = 1.0;
             }
             ctx.stroke();
         });
+
+        // 1.6 Draw completely Fixed Model FD on top (using no matrix)
+        ctx.beginPath();
+        const startModel = projector.project(state.modelFD[0], kVal, hZoom, math.metric);
+        ctx.moveTo(startModel.u, startModel.v);
+        for (let i = 0; i < state.modelFD.length; i++) {
+            renderer.drawSegment(ctx, state.modelFD[i], state.modelFD[(i + 1) % state.modelFD.length], kVal, hZoom, math.metric);
+        }
+        ctx.fillStyle = 'rgba(255, 0, 0, 0.2)'; // Light Red highlight
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 0, 0, 1.0)'; // Red outline
+        ctx.lineWidth = 3.0;
+        ctx.stroke();
     }
 
-    // 2. Render Stored Motifs (Tiled through Home matrix and Yard matrices)
+    // 2. Render Stored Motifs (Tiled through Town matrices)
     ctx.lineWidth = 2;
     state.globalMotifs.forEach(motif => {
         if (motif.type === 'line') {
@@ -182,12 +201,24 @@ function draw() {
                 ctx.strokeStyle = motif.color;
                 ctx.stroke();
             });
+
+            // Draw line directly in the Fixed Model FD
+            if (state.modelFD && state.modelFD.length > 0) {
+                ctx.beginPath();
+                const startModel = projector.project(motif.p1, kVal, hZoom, math.metric);
+                ctx.moveTo(startModel.u, startModel.v);
+                renderer.drawSegment(ctx, motif.p1, motif.p2, kVal, hZoom, math.metric);
+                ctx.strokeStyle = 'rgba(255, 0, 0, 0.8)'; // Red to match the model FD
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.lineWidth = 2; // Reset for next iteration
+            }
         }
     });
 
     // 3. Draw Active Preview
     if (isDrawing && posA3d && posB3d) {
-        const invHome = GeometryMath.inverse(state.homeMat, math.metric);
+        const invHome = GeneratorFactory.inverse(state.homeMat);
         const P_model = GeometryMath.multMatVect(invHome, posA3d);
         const Q_model = GeometryMath.multMatVect(invHome, posB3d);
 
@@ -203,6 +234,74 @@ function draw() {
             renderer.drawSegment(ctx, P, Q, kVal, hZoom, math.metric);
             ctx.stroke();
         });
+
+        // Draw preview line directly in the Fixed Model FD
+        if (state.modelFD && state.modelFD.length > 0) {
+            ctx.beginPath();
+            const startModel = projector.project(P_model, kVal, hZoom, math.metric);
+            ctx.moveTo(startModel.u, startModel.v);
+            renderer.drawSegment(ctx, P_model, Q_model, kVal, hZoom, math.metric);
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)'; // Semi-transparent red
+            ctx.lineWidth = 3;
+            ctx.stroke();
+        }
+    }
+
+    // 4. Draw Parameter Handles (Edit Mode)
+    if (appMode === 'edit' && state.paramPts) {
+        for (let j = 1; j < state.paramPts.length; j++) {
+            if (!state.paramPts[j]) continue;
+            const [P, Q, twist] = state.paramPts[j];
+            
+            const Pv = GeometryMath.multMatVect(state.homeMat, P);
+            const Qv = GeometryMath.multMatVect(state.homeMat, Q);
+            
+            ctx.beginPath();
+            const startP = projector.project(Pv, kVal, hZoom, math.metric);
+            if (!startP) continue;
+            ctx.moveTo(startP.u, startP.v);
+            renderer.drawSegment(ctx, Pv, Qv, kVal, hZoom, math.metric);
+            ctx.strokeStyle = "rgba(0, 200, 0, 0.8)";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            
+            const sP = projector.project(Pv, kVal, hZoom, math.metric);
+            const sQ = projector.project(Qv, kVal, hZoom, math.metric);
+            
+            if (sP) {
+                ctx.beginPath(); ctx.arc(sP.u, sP.v, 5, 0, Math.PI * 2);
+                ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 0) ? "yellow" : "green";
+                ctx.fill(); ctx.stroke();
+            }
+            if (sQ) {
+                ctx.beginPath(); ctx.arc(sQ.u, sQ.v, 5, 0, Math.PI * 2);
+                ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 1) ? "yellow" : "green";
+                ctx.fill(); ctx.stroke();
+            }
+            
+            if (state.modelStructure.stepEdges[j] === 3 || state.modelStructure.stepEdges[j] === 8) {
+                const t = Math.max(0, Math.min(1, twist));
+                let twistPt = GeneratorFactory.vectPlus(GeneratorFactory.scalarVect(1 - t, P), GeneratorFactory.scalarVect(t, Q));
+                if (math.metric !== 0) {
+                    const d = (math.metric * twistPt[0] * twistPt[0]) + twistPt[1] * twistPt[1] + twistPt[2] * twistPt[2];
+                    let s = 1 / Math.sqrt(Math.abs(d));
+                    if (math.metric === -1 && twistPt[0] < 0) s = -s;
+                    twistPt = [twistPt[0] * s, twistPt[1] * s, twistPt[2] * s];
+                }
+                const sTwist = projector.project(GeometryMath.multMatVect(state.homeMat, twistPt), kVal, hZoom, math.metric);
+                if (sTwist) {
+                    ctx.beginPath();
+                    const r = 6;
+                    ctx.moveTo(sTwist.u, sTwist.v - r);
+                    ctx.lineTo(sTwist.u + r, sTwist.v);
+                    ctx.lineTo(sTwist.u, sTwist.v + r);
+                    ctx.lineTo(sTwist.u - r, sTwist.v);
+                    ctx.closePath();
+                    ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === -1) ? "yellow" : "orange";
+                    ctx.fill(); ctx.stroke();
+                }
+            }
+        }
     }
 }
 
@@ -248,6 +347,10 @@ document.getElementById('btn-gallery').onclick = () => {
 };
 document.getElementById('gallery-close').onclick = () => galleryPanel.style.display = 'none';
 
+// Mode Listeners
+document.getElementById('mode-draw').onchange = () => { appMode = 'draw'; draw(); };
+document.getElementById('mode-edit').onchange = () => { appMode = 'edit'; draw(); };
+
 // k-Model Listeners
 const kSlider = document.getElementById('k-slider');
 const kDisplay = document.getElementById('k-val-display');
@@ -280,6 +383,15 @@ canvas.onmousedown = (e) => {
         dragStartHomeMat = state.homeMat;
         return;
     }
+    
+    if (appMode === 'edit') {
+        const projectFn = (p) => projector.project(p, kVal, hZoom, math.metric);
+        if (state.hitTestParams([e.offsetX, e.offsetY], projectFn, GeneratorFactory, math.metric, 8)) {
+            draw(); // Re-render to show active handle in yellow
+        }
+        return;
+    }
+
     posA = [e.offsetX, e.offsetY];
     posA3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
     console.log(`MouseDown: Screen(${posA}) -> 3D(${posA3d ? posA3d.map(n=>n.toFixed(3)) : 'NULL'})`);
@@ -292,10 +404,38 @@ canvas.onmousemove = (e) => {
         if (posA3d && cur3d) {
             const trans = GeneratorFactory.transMat(posA3d, cur3d, math.metric);
             state.homeMat = GeometryMath.multMatMat(trans, dragStartHomeMat);
+            
+            // Slide Town/Update Home 
+            const shiftMat = state.updateHome(math, GeneratorFactory);
+            if (shiftMat) {
+                dragStartHomeMat = state.homeMat;
+                posA3d = cur3d; // Re-anchor the drag vector so we don't snap back
+            }
             draw();
         }
         return;
     }
+    
+    if (appMode === 'edit' && state.editState.active) {
+        const mouseScene = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
+        if (!mouseScene) return;
+        
+        const invHome = GeneratorFactory.inverse(state.homeMat);
+        const mouseModel = GeometryMath.multMatVect(invHome, mouseScene);
+        
+        if (state.updateParamDrag(mouseModel, math.metric, GeneratorFactory)) {
+            const genRes = GeneratorFactory.generate(state.modelOrbifold, state.modelStructure);
+            state.modelFD = genRes.vertices || [];
+            state.modelAtoms = genRes.atoms || [];
+            state.yardMats = genRes.yardMats || [];
+            state.townMats = genRes.townMats || [];
+            state.paramPts = genRes.paramPts || [];
+            state.modelStructure = genRes.structure;
+            draw();
+        }
+        return;
+    }
+
     if (!isDrawing) return;
     posB = [e.offsetX, e.offsetY];
     posB3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
@@ -328,9 +468,17 @@ canvas.onmouseup = (e) => {
         }
         return;
     }
+
+    if (appMode === 'edit') {
+        state.editState.active = false;
+        state.editState.paramNum = -1;
+        draw();
+        return;
+    }
+
     if (!isDrawing || !posA3d || !posB3d) { isDrawing = false; return; }
     // Pull back from Scene Space to Model space using inverse of homeMat
-    const invHome = GeometryMath.inverse(state.homeMat, math.metric);
+    const invHome = GeneratorFactory.inverse(state.homeMat);
     state.globalMotifs.push({
         type: 'line',
         p1: GeometryMath.multMatVect(invHome, posA3d),

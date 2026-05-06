@@ -8,14 +8,11 @@ export class GeneratorFactory {
      * Generates the Fundamental Domain (FD) vertices and symmetry matrices.
      * For now, focuses on the FD vertices for tracing.
      */
-    static generate(orbifoldRes) {
+    static generate(orbifoldRes, existingStructure = null) {
         const metric = { 'H': -1, 'E': 0, 'S': 1 }[orbifoldRes.geometry];
         
         // Unified Cayley-Klein Assembly
-        const structure = this.orbi2Atoms(
-            orbifoldRes,
-            metric
-        );
+        const structure = existingStructure || this.orbi2Atoms(orbifoldRes, metric);
 
         if (!structure.atomList || structure.atomList.length === 0) {
             return { atoms: [], vertices: [], structure, genMats: [], yardMats: [] };
@@ -28,6 +25,7 @@ export class GeneratorFactory {
 
         // B. Solve and Glue atom geometry
         let atoms = this.buildAtomPtList(structure, mData, metric);
+        let paramPts = this.buildParamPtList(structure, atoms, mData);
 
         // C. Build the True Boundary (Border FD)
         const { borderFD, genMaps } = this.buildBorderFD(structure);
@@ -38,6 +36,14 @@ export class GeneratorFactory {
         const recenterMat = this.transMat(originFDCent, [1, 0, 0], metric);
         modelFD = modelFD.map(p => GeometryMath.multMatVect(recenterMat, p));
         atoms = atoms.map(atom => atom.map(p => GeometryMath.multMatVect(recenterMat, p)));
+        paramPts = paramPts.map(item => {
+            if (!item) return null;
+            return [
+                GeometryMath.multMatVect(recenterMat, item[0]),
+                GeometryMath.multMatVect(recenterMat, item[1]),
+                item[2]
+            ];
+        });
 
         // E. Derive the Generators
         const allGenMats = this.buildAllGenMats(modelFD, borderFD, genMaps, structure, metric);
@@ -46,7 +52,10 @@ export class GeneratorFactory {
         // F. Generate Tiling Yard (immediate neighbors)
         const yardMats = this.buildYardMats(modelFD, genMats, metric);
 
-        return { atoms, vertices: modelFD, structure, genMats, yardMats };
+        // G. Generate Town (all visible FDs on screen via BFS)
+        const townMats = this.buildTownMats(modelFD, genMats, metric);
+
+        return { atoms, vertices: modelFD, structure, genMats, yardMats, townMats, paramPts };
     }
 
     /**
@@ -340,6 +349,25 @@ export class GeneratorFactory {
             atomPtList.push(shape);
         });
         return atomPtList;
+    }
+
+    static buildParamPtList(struct, atoms, mData) {
+        const paramPtList = [null];
+        for (let j = 1; j < mData.match.length; j++) {
+            if (!mData.match[j] || mData.match[j].length === 0) {
+                paramPtList.push(null);
+                continue;
+            }
+            let entry = mData.match[j].length === 1 ? mData.match[j][0] : (mData.match[j][0][0] <= mData.match[j][1][0] ? mData.match[j][0] : mData.match[j][1]);
+            let atomIdx = entry[0];
+            let startVert = entry[1];
+            let nVerts = atoms[atomIdx].length;
+            let P = atoms[atomIdx][startVert];
+            let Q = atoms[atomIdx][(startVert + 1) % nVerts];
+            let twist = struct.params[j][1] ?? 0;
+            paramPtList.push([P, Q, twist]);
+        }
+        return paramPtList;
     }
 
     static getAtom(type, p, metric) {
@@ -953,6 +981,31 @@ export class GeneratorFactory {
         return L;
     }
 
+    static inverse(M) {
+        const det = M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1])
+                  - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+                  + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+        if (Math.abs(det) < 1e-10) return [[1,0,0],[0,1,0],[0,0,1]];
+        const invDet = 1 / det;
+        return [
+            [
+                (M[1][1] * M[2][2] - M[1][2] * M[2][1]) * invDet,
+                (M[0][2] * M[2][1] - M[0][1] * M[2][2]) * invDet,
+                (M[0][1] * M[1][2] - M[0][2] * M[1][1]) * invDet
+            ],
+            [
+                (M[1][2] * M[2][0] - M[1][0] * M[2][2]) * invDet,
+                (M[0][0] * M[2][2] - M[0][2] * M[2][0]) * invDet,
+                (M[0][2] * M[1][0] - M[0][0] * M[1][2]) * invDet
+            ],
+            [
+                (M[1][0] * M[2][1] - M[1][1] * M[2][0]) * invDet,
+                (M[0][1] * M[2][0] - M[0][0] * M[2][1]) * invDet,
+                (M[0][0] * M[1][1] - M[0][1] * M[1][0]) * invDet
+            ]
+        ];
+    }
+
     static points2Line(P, Q, metric) {
         const res = GeometryMath.cross(P, Q);
         if (metric === 0) {
@@ -1014,6 +1067,44 @@ export class GeneratorFactory {
         return yardMats;
     }
 
+    static buildTownMats(modelFD, genMats, metric) {
+        const identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        if (!genMats || genMats.length === 0) return [identity];
+        
+        const townMats = [];
+        const queue = [identity];
+        const visitedCenters = [];
+        
+        const tMax = 15.0; // Hyperbolic threshold cutoff
+        const dMax = 12.0; // Euclidean threshold radius
+        const maxTiles = 800; // Hard JS rendering limit
+        
+        let head = 0;
+        while (head < queue.length && townMats.length < maxTiles) {
+            const currentMat = queue[head++];
+            const center = GeometryMath.multMatVect(currentMat, [1, 0, 0]);
+            
+            if (metric === -1 && center[0] > tMax) continue;
+            if (metric === 0 && (center[1]*center[1] + center[2]*center[2]) > dMax*dMax) continue;
+            
+            let isDup = false;
+            for (let i = 0; i < visitedCenters.length; i++) {
+                if (this.geomDist(center, visitedCenters[i], metric) < 1e-4) {
+                    isDup = true; break;
+                }
+            }
+            if (isDup) continue;
+            
+            visitedCenters.push(center);
+            townMats.push(currentMat);
+            
+            for (let k = 0; k < genMats.length; k++) {
+                if (genMats[k]) queue.push(this.multMatMat(currentMat, genMats[k]));
+            }
+        }
+        return townMats;
+    }
+
     static transOrigMat(P, metric) {
         if (metric === 0) return [[1, 0, 0], [P[1], 1, 0], [P[2], 0, 1]];
         if (P[0] < -1 + EPSILON) {
@@ -1027,6 +1118,13 @@ export class GeneratorFactory {
     }
 
     static transMat(P, Q, metric) {
+        if (metric === 0) {
+            return [
+                [1, 0, 0],
+                [Q[1] - P[1], 1, 0],
+                [Q[2] - P[2], 0, 1]
+            ];
+        }
         const pRefl = (Math.abs(P[0]-1) < EPSILON && Math.abs(P[1]) < EPSILON && Math.abs(P[2]) < EPSILON)
             ? [[1,0,0],[0,1,0],[0,0,1]] : this.flipMat(P, [1,0,0], metric);
         const newQ = GeometryMath.multMatVect(pRefl, Q);

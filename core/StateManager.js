@@ -1,3 +1,5 @@
+import { GeometryMath } from '../math/GeometryMath.js';
+
 export class StateManager {
     constructor() {
         // --- The Hierarchy ---
@@ -8,31 +10,181 @@ export class StateManager {
         this.yardMats = []; // Immediate neighbor matrices (Generators * Home)
         this.townMats = []; // All visible tile matrices (BFS Result)
 
+        // --- Parameter Editing ---
+        this.paramPts = []; // Endpoints for draggable handles [P, Q, twist]
+        this.modelStructure = null; // Raw structure object containing the params array
+        
+        this.editState = {
+            active: false,
+            paramNum: -1,
+            paramEnd: -1, // -1 = twist, 0 = P, 1 = Q
+            dragLine: null,
+            dragFixedScene: null
+        };
+
         // --- Drawing & Symmetry ---
         this.localRegions = []; // Array of { center, localOrbifold, motifs: [] }
         this.globalMotifs = []; // Drawings not contained in a local symmetry zone
     }
 
     /**
-     * Formalizes the 'Home' FD. 
-     * When panning, if a 'Yard' tile center is closer to the screen origin 
-     * than the current 'Home', that Yard tile becomes the new Home.
+     * Finds which town FD is nearest to the screen origin and re-assigns it as the new Home FD.
+     * Incorporates drift correction using a strict 2-point isometry map.
      */
-    updateHome(math) {
-        const homePos = math.multMatVect(this.homeMat, [1, 0, 0]);
-        // Trigger recenter only if Home tile t-value exceeds 1.5 (moved significantly from origin)
-        if (homePos[0] < 1.5) return;
+    updateHome(math, GeneratorFactory) {
+        if (!this.townMats || this.townMats.length === 0) return null;
 
-        let bestMat = this.homeMat;
-        let minT = homePos[0];
-        for (const mat of this.yardMats) {
-            const pos = math.multMatVect(mat, [1, 0, 0]);
-            if (pos[0] < minT - 1e-6) {
-                minT = pos[0];
-                bestMat = mat;
+        let bestMat = null;
+        let minDist = Infinity;
+        let bestIndex = -1;
+
+        for (let i = 0; i < this.townMats.length; i++) {
+            const M = this.townMats[i];
+            const viewMat = GeometryMath.multMatMat(this.homeMat, M);
+            const screenPos = GeometryMath.multMatVect(viewMat, [1, 0, 0]);
+            
+            let dist;
+            if (math.metric === 0) {
+                dist = screenPos[1]*screenPos[1] + screenPos[2]*screenPos[2];
+            } else if (math.metric === -1) {
+                dist = screenPos[0]; // t minimizes at origin
+            } else {
+                dist = -screenPos[0]; // z maximizes at origin
+            }
+
+            if (dist < minDist) {
+                minDist = dist;
+                bestMat = M;
+                bestIndex = i;
             }
         }
-        this.homeMat = bestMat;
+
+        if (bestIndex > 0) {
+            const rawNewHome = GeometryMath.multMatMat(this.homeMat, bestMat);
+            
+            if (this.modelFD && this.modelFD.length >= 2 && GeneratorFactory) {
+                const V0 = this.modelFD[0];
+                const V1 = this.modelFD[1];
+                const H0 = GeometryMath.multMatVect(rawNewHome, V0);
+                const H1 = GeometryMath.multMatVect(rawNewHome, V1);
+                
+                // Check determinant orientation to know if we need a flip mapping
+                const det = rawNewHome[0][0]*(rawNewHome[1][1]*rawNewHome[2][2] - rawNewHome[1][2]*rawNewHome[2][1])
+                          - rawNewHome[0][1]*(rawNewHome[1][0]*rawNewHome[2][2] - rawNewHome[1][2]*rawNewHome[2][0])
+                          + rawNewHome[0][2]*(rawNewHome[1][0]*rawNewHome[2][1] - rawNewHome[1][1]*rawNewHome[2][0]);
+                
+                if (det < 0) {
+                    this.homeMat = GeneratorFactory.isomSeg2SegFlip(V0, V1, H0, H1, math.metric);
+                } else {
+                    this.homeMat = GeneratorFactory.isomSeg2Seg(V0, V1, H0, H1, 0, math.metric);
+                }
+            } else {
+                this.homeMat = rawNewHome;
+            }
+            return bestMat; // Return the shift so panning anchor can compensate
+        }
+        return null;
+    }
+
+    /**
+     * Hit test parameter handles using the provided projection function.
+     * @param {Array} screenPos - [x, y] of mouse
+     * @param {Function} projectFn - Function mapping a 3D point to {u, v} screen coordinates
+     * @param {Object} GeneratorFactory - Reference to GeneratorFactory class
+     * @param {number} metric - Geometry metric (-1, 0, 1)
+     * @param {number} hitRadius - Radius in pixels to consider a hit
+     */
+    hitTestParams(screenPos, projectFn, GeneratorFactory, metric, hitRadius = 8) {
+        if (!this.paramPts || !this.modelStructure || !this.modelStructure.stepEdges) return false;
+        const { stepEdges } = this.modelStructure;
+
+        // 1. Hit test twist markers (diamonds)
+        for (let j = 1; j < this.paramPts.length; j++) {
+            if (!this.paramPts[j]) continue;
+            if (stepEdges[j] !== 3 && stepEdges[j] !== 8) continue;
+            
+            const [P, Q, twist] = this.paramPts[j];
+            const t = Math.max(0, Math.min(1, twist));
+            
+            let twistPt = GeneratorFactory.vectPlus(GeneratorFactory.scalarVect(1 - t, P), GeneratorFactory.scalarVect(t, Q));
+            if (metric !== 0) {
+                const d = (metric * twistPt[0] * twistPt[0]) + twistPt[1] * twistPt[1] + twistPt[2] * twistPt[2];
+                let s = 1 / Math.sqrt(Math.abs(d));
+                if (metric === -1 && twistPt[0] < 0) s = -s;
+                twistPt = [twistPt[0] * s, twistPt[1] * s, twistPt[2] * s];
+            }
+            
+            const sP = projectFn(GeometryMath.multMatVect(this.homeMat, twistPt));
+            if (sP && Math.abs(screenPos[0] - sP.u) < hitRadius && Math.abs(screenPos[1] - sP.v) < hitRadius) {
+                this.editState = {
+                    active: true, paramNum: j, paramEnd: -1,
+                    dragLine: GeneratorFactory.points2Line(P, Q, metric)
+                };
+                return true;
+            }
+        }
+
+        // 2. Hit test endpoints
+        for (let j = 1; j < this.paramPts.length; j++) {
+            if (!this.paramPts[j]) continue;
+            const [P, Q] = this.paramPts[j];
+            
+            const sP = projectFn(GeometryMath.multMatVect(this.homeMat, P));
+            const sQ = projectFn(GeometryMath.multMatVect(this.homeMat, Q));
+            
+            if (sP && Math.abs(screenPos[0] - sP.u) < hitRadius && Math.abs(screenPos[1] - sP.v) < hitRadius) {
+                this.editState = {
+                    active: true, paramNum: j, paramEnd: 0,
+                    dragFixedScene: Q, dragLine: GeneratorFactory.points2Line(P, Q, metric)
+                };
+                return true;
+            }
+            if (sQ && Math.abs(screenPos[0] - sQ.u) < hitRadius && Math.abs(screenPos[1] - sQ.v) < hitRadius) {
+                this.editState = {
+                    active: true, paramNum: j, paramEnd: 1,
+                    dragFixedScene: P, dragLine: GeneratorFactory.points2Line(P, Q, metric)
+                };
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Update parameter during drag.
+     * @param {Array} mouseScene - 3D scene point mapped from screen
+     * @param {number} metric - geometry metric (-1, 0, 1)
+     * @param {Object} GeneratorFactory - Reference to GeneratorFactory class
+     */
+    updateParamDrag(mouseScene, metric, GeneratorFactory) {
+        if (!this.editState.active) return false;
+        
+        const { paramNum, paramEnd, dragLine, dragFixedScene } = this.editState;
+        const F = GeneratorFactory.geomFootOfPerp(mouseScene, dragLine, metric);
+
+        if (paramEnd === -1) {
+            // Twist drag
+            const [P, Q] = this.paramPts[paramNum];
+            const lenPQ = GeneratorFactory.geomDist(P, Q, metric);
+            if (lenPQ > 1e-5) {
+                const distPF = GeneratorFactory.geomDist(P, F, metric);
+                const distFQ = GeneratorFactory.geomDist(F, Q, metric);
+                let t = 0;
+                if (distPF + distFQ < lenPQ + 0.001) t = distPF / lenPQ;
+                else if (distFQ <= lenPQ) t = 1;
+                
+                this.modelStructure.params[paramNum][1] = t;
+                this.paramPts[paramNum][2] = t; // Live update twist for render
+                return true; // true means parameter changed
+            }
+        } else {
+            // Length drag
+            if (GeneratorFactory.geomDist(F, dragFixedScene, metric) < 1e-4) return false;
+            const newLen = GeneratorFactory.geomDist(F, dragFixedScene, metric);
+            this.modelStructure.params[paramNum][0] = newLen;
+            return true; // true means parameter changed
+        }
+        return false;
     }
 
     /**
