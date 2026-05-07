@@ -161,7 +161,7 @@ function draw() {
         ctx.setLineDash([]);
     }
 
-    const mats = state.townMats && state.townMats.length > 0 ? state.townMats : [[[1,0,0],[0,1,0],[0,0,1]]];
+    const mats = state.yardMats && state.yardMats.length > 0 ? state.yardMats : [[[1,0,0],[0,1,0],[0,0,1]]];
 
     const drawScene = (matsSubset, zPass) => {
         // 1.5 Draw Town Fundamental Domains
@@ -331,7 +331,7 @@ function draw() {
 
         // 4. Draw Parameter Handles (Edit Mode)
         if (appMode === 'edit' && state.paramPts && zPass >= 0) {
-            for (let j = 0; j < state.paramPts.length; j++) {
+            for (let j = 1; j < state.paramPts.length; j++) {
                 if (!state.paramPts[j]) continue;
                 const [P, Q, twist] = state.paramPts[j];
                 
@@ -343,25 +343,25 @@ function draw() {
                 if (!startP) continue;
                 ctx.moveTo(startP.u, startP.v);
                 renderer.drawSegment(ctx, Pv, Qv, kVal, hZoom, math.metric, 0);
-                ctx.strokeStyle = j === 0 ? "rgba(0, 0, 255, 0.8)" : "rgba(0, 200, 0, 0.8)";
+                ctx.strokeStyle = "rgba(0, 200, 0, 0.8)";
                 ctx.lineWidth = 3;
                 ctx.stroke();
                 
                 const sP = projector.project(Pv, kVal, hZoom, math.metric);
                 const sQ = projector.project(Qv, kVal, hZoom, math.metric);
                 
-                if (sP && j > 0) {
+                if (sP) {
                     ctx.beginPath(); ctx.arc(sP.u, sP.v, 5, 0, Math.PI * 2);
                     ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 0) ? "yellow" : "green";
                     ctx.fill(); ctx.stroke();
                 }
                 if (sQ) {
                     ctx.beginPath(); ctx.arc(sQ.u, sQ.v, 5, 0, Math.PI * 2);
-                    ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 1) ? "yellow" : (j === 0 ? "blue" : "green");
+                    ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 1) ? "yellow" : "green";
                     ctx.fill(); ctx.stroke();
                 }
                 
-                if (j > 0 && (state.modelStructure.stepEdges[j] === 3 || state.modelStructure.stepEdges[j] === 8)) {
+                if (state.modelStructure.stepEdges[j] === 3 || state.modelStructure.stepEdges[j] === 8) {
                     const t = Math.max(0, Math.min(1, twist));
                     let twistPt = GeneratorFactory.vectPlus(GeneratorFactory.scalarVect(1 - t, P), GeneratorFactory.scalarVect(t, Q));
                     if (math.metric !== 0) {
@@ -556,7 +556,7 @@ canvas.onmousemove = (e) => {
         const mouseModel = GeometryMath.multMatVect(invHome, mouseScene);
         
         const dragResult = state.updateParamDrag(mouseModel, math.metric, GeneratorFactory);
-        if (dragResult === true) {
+        if (dragResult === true || (dragResult && dragResult.type === 'length')) {
             const genRes = GeneratorFactory.generate(state.modelOrbifold, state.modelStructure);
             state.modelFD = genRes.vertices || [];
             state.modelFDFill = genRes.modelFDFill || genRes.vertices || [];
@@ -567,6 +567,46 @@ canvas.onmousemove = (e) => {
             state.paramPts = genRes.paramPts || [];
             state.modelStructure = genRes.structure;
             state.modelFDCent = genRes.modelFDCent || [1, 0, 0];
+            
+            if (dragResult.type === 'length') {
+                const { paramNum, paramEnd, dragFixedScene, dragStartHomeMat } = state.editState;
+                const F = dragResult.F;
+                
+                const paramDragFixed = GeometryMath.multMatVect(dragStartHomeMat, dragFixedScene);
+                const F_view = GeometryMath.multMatVect(dragStartHomeMat, F);
+                
+                const P_new = state.paramPts[paramNum][paramEnd];
+                const Q_new = state.paramPts[paramNum][1 - paramEnd];
+                
+                if (state.modelOrbifold.geometry === 'F' || state.modelOrbifold.geometry === 'R') {
+                    const E_new = P_new;
+                    const E_scene_unadj = GeometryMath.multMatVect(dragStartHomeMat, E_new);
+                    
+                    const angle1 = Math.atan2(E_scene_unadj[2], E_scene_unadj[1]);
+                    const angle2 = Math.atan2(mouseScene[2], mouseScene[1]);
+                    const dTheta = angle2 - angle1;
+                    
+                    const cosA = Math.cos(dTheta);
+                    const sinA = Math.sin(dTheta);
+                    const rotMat = [
+                        [1, 0, 0],
+                        [0, cosA, -sinA],
+                        [0, sinA, cosA]
+                    ];
+                    state.homeMat = GeometryMath.multMatMat(rotMat, dragStartHomeMat);
+                } else {
+                    const M = dragStartHomeMat;
+                    const det = M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1])
+                              - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+                              + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+                              
+                    if (det >= 0) {
+                        state.homeMat = GeneratorFactory.isomSeg2Seg(P_new, Q_new, F_view, paramDragFixed, 0, math.metric);
+                    } else {
+                        state.homeMat = GeneratorFactory.isomSeg2SegFlip(P_new, Q_new, F_view, paramDragFixed, math.metric);
+                    }
+                }
+            }
             draw();
         } else if (dragResult === "redraw") {
             draw();

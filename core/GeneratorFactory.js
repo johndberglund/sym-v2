@@ -204,16 +204,28 @@ export class GeneratorFactory {
             const isRect = isFrieze || (metric === 0 && newCone.every(x => x < 0 || x === 2) && newKali.every(x => x < 0 || x === 2));
 
             if (isRosette && newCone.length === 0 && newKali.length === 1) {
-                atomList.push(["R3_star", newKali[0]]); // *n. Rosette
+                stepEdgeCount++;
+                stepEdges.push(10); params.push([2.0]);
+                atomList.push(["R3_star", newKali[0], -stepEdgeCount]); // *n. Rosette
                 return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch, isFrieze };
             }
             // NEW STOP CHECKS FOR E AND S (Kalis):
             if (isRect && newCone.length === 0 && newKali.length === 2) {
-                atomList.push(["R4K", newKali[0], newKali[1]]);
+                let atom = ["R4K", newKali[0], newKali[1]];
+                if (isFrieze) {
+                    stepEdgeCount++; stepEdges.push(11); params.push([1.0]); atom.push(-stepEdgeCount);
+                    stepEdgeCount++; stepEdges.push(12); params.push([1.0]); atom.push(-stepEdgeCount);
+                }
+                atomList.push(atom);
                 return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch, isFrieze };
             }
             if (isRect && newCone.length === 1 && newKali.length === 0) {
-                atomList.push(["R4X", newCone[0]]);
+                let atom = ["R4X", newCone[0], undefined];
+                if (isFrieze) {
+                    stepEdgeCount++; stepEdges.push(11); params.push([1.0]); atom.push(-stepEdgeCount);
+                    stepEdgeCount++; stepEdges.push(12); params.push([1.0]); atom.push(-stepEdgeCount);
+                }
+                atomList.push(atom);
                 return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch, isFrieze };
             }
             if (metric === 1 && newCone.length === 1 && newKali.length === 0) {
@@ -238,20 +250,39 @@ export class GeneratorFactory {
 
             // Step 7: Cone & Kali mixing (P-Cases)
             if (newCone.length === 1 && newKali.length === 1) {
-                if (isRect) atomList.push(["R4C", newCone[0], newKali[0]]);
-                else atomList.push([this.findPCase(newCone[0], newKali[0]), newCone[0], newKali[0]]);
+                if (isRect) {
+                    let atom = ["R4C", newCone[0], newKali[0]];
+                    if (isFrieze) {
+                        stepEdgeCount++; stepEdges.push(11); params.push([1.0]); atom.push(-stepEdgeCount);
+                        stepEdgeCount++; stepEdges.push(12); params.push([1.0]); atom.push(-stepEdgeCount);
+                    }
+                    atomList.push(atom);
+                } else atomList.push([this.findPCase(newCone[0], newKali[0]), newCone[0], newKali[0]]);
             } else {
                 for (let i = 0; i < newCone.length; i++) {
                     if (i === newCone.length - 1 && newKali.length === 1) {
-                        if (isRect) atomList.push(["R4C", newCone[i], newKali[0]]);
-                        else atomList.push([this.findPCase(newCone[i], newKali[0]), newCone[i], newKali[0]]);
+                        if (isRect) {
+                            let atom = ["R4C", newCone[i], newKali[0]];
+                            if (isFrieze) {
+                                stepEdgeCount++; stepEdges.push(11); params.push([1.0]); atom.push(-stepEdgeCount);
+                                stepEdgeCount++; stepEdges.push(12); params.push([1.0]); atom.push(-stepEdgeCount);
+                            }
+                            atomList.push(atom);
+                        } else atomList.push([this.findPCase(newCone[i], newKali[0]), newCone[i], newKali[0]]);
                     } else {
                         stepEdgeCount++;
-                        if (isRect) atomList.push(["R4C", newCone[i], -stepEdgeCount]);
-                        else atomList.push([this.findPCase(newCone[i], -stepEdgeCount), newCone[i], -stepEdgeCount]);
-                        newKali.push(-stepEdgeCount);
+                        let joinId = -stepEdgeCount;
                         stepEdges.push(7); 
                         params.push([defLen]);
+                        if (isRect) {
+                            let atom = ["R4C", newCone[i], joinId];
+                            if (isFrieze) {
+                                stepEdgeCount++; stepEdges.push(11); params.push([1.0]); atom.push(-stepEdgeCount);
+                                stepEdgeCount++; stepEdges.push(12); params.push([1.0]); atom.push(-stepEdgeCount);
+                            }
+                            atomList.push(atom);
+                        } else atomList.push([this.findPCase(newCone[i], joinId), newCone[i], joinId]);
+                        newKali.push(joinId);
                     }
                 }
             }
@@ -306,11 +337,18 @@ export class GeneratorFactory {
             const isRect = isFrieze || (metric === 0 && newCone.every(x => x < 0 || x === 2));
 
             if (isRosette && newCone.length === 1) {
-                atomList.push(["R3_n", newCone[0]]); // n. Rosette
+                stepEdgeCount++;
+                stepEdges.push(10); params.push([2.0]);
+                atomList.push(["R3_n", newCone[0], -stepEdgeCount]); // n. Rosette
                 return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch, isFrieze };
             }
             if (isRect && newCone.length === 2) {
-                atomList.push(["R4", newCone[0], newCone[1]]);
+                let atom = ["R4", newCone[0], newCone[1]];
+                if (isFrieze) {
+                    stepEdgeCount++; stepEdges.push(11); params.push([1.0]); atom.push(-stepEdgeCount);
+                    stepEdgeCount++; stepEdges.push(12); params.push([1.0]); atom.push(-stepEdgeCount);
+                }
+                atomList.push(atom);
                 return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch, isFrieze };
             }
             if (metric === 1 && newCone.length === 2) {
@@ -384,7 +422,8 @@ export class GeneratorFactory {
             const type = atom[0];
             const pList = [];
             for (let j = 1; j < atom.length; j++) {
-                pList.push(atom[j] > 0 ? atom[j] : struct.params[-atom[j]][0]);
+                if (atom[j] === undefined) pList.push(undefined);
+                else pList.push(atom[j] > 0 ? atom[j] : struct.params[-atom[j]][0]);
             }
             let shape = this.getAtom(type, pList, metric);
             if (i > 0) {
@@ -424,13 +463,6 @@ export class GeneratorFactory {
 
     static buildParamPtList(struct, atoms, mData, metric) {
         const paramPtList = [null];
-        if (metric === 0 && atoms.length > 0 && atoms[0].length > 1) {
-            let cx = 0, cy = 0;
-            atoms[0].forEach(p => { cx += p[1]; cy += p[2]; });
-            cx /= atoms[0].length; cy /= atoms[0].length;
-            paramPtList[0] = [[1, cx, cy], atoms[0][0], 0];
-        }
-        
         for (let j = 1; j < mData.match.length; j++) {
             if (!mData.match[j] || mData.match[j].length === 0) {
                 paramPtList.push(null);
@@ -459,15 +491,15 @@ export class GeneratorFactory {
     }
 
     static getRectangle(type, p, metric) {
-        let w = (p[0] !== undefined && p[0] !== INF) ? p[0] / 2 : 0.5;
-        let h = (p[1] !== undefined && p[1] !== INF) ? p[1] / 2 : 0.5;
+        let w = (p[2] !== undefined) ? p[2] / 2 : ((p[0] !== undefined && p[0] !== INF) ? p[0] / 2 : 0.5);
+        let h = (p[3] !== undefined) ? p[3] / 2 : ((p[1] !== undefined && p[1] !== INF) ? p[1] / 2 : 0.5);
         return [[1, -w, h], [1, w, h], [1, w, -h], [1, -w, -h]];
     }
 
     static getRosette(type, p, metric) {
         const n = p[0] === INF ? 999999 : p[0];
         const A = (type === "R3_n") ? (2 * Math.PI / n) : (Math.PI / n);
-        const R = 2.0; // Scaled up so it fills the screen gracefully after global param scale
+        const R = (p[1] !== undefined) ? p[1] : 2.0;
         return [
             [1, R * Math.cos(A), R * Math.sin(A)], // V0: Outer Crust
             [1, R, 0],                             // V1: Right Radius
@@ -722,8 +754,13 @@ export class GeneratorFactory {
     }
 
     static findJoinCoords(type, idx) {
-        if (type.startsWith("R4")) return (idx === 1) ? 0 : 1;
-        if (type.startsWith("R3")) return 0;
+        if (type.startsWith("R4")) {
+            if (idx === 1) return 0;
+            if (idx === 2) return 1;
+            if (idx === 3) return 0; // Frieze Width (Top Edge)
+            if (idx === 4) return 1; // Frieze Height (Right Edge)
+        }
+        if (type.startsWith("R3")) return 1; // Rosette Radius (Radial Edge)
         
         if (type.startsWith("S")) return (type === "S3") ? idx - 1 : 2 * idx - 2;
         if (type.startsWith("C")) {
@@ -1026,11 +1063,17 @@ export class GeneratorFactory {
 
             let stepType = 0, twist = 0;
             let [atomIdx, vertIdx] = borderFD[i];
+            let [jAtomIdx, jVertIdx] = borderFD[j];
+
             for (let k = 1; k <= struct.firstInnerMatch; k++) {
                 if (!struct.match[k] || struct.match[k].length === 0) continue;
                 let found = false;
                 for (let side = 0; side < struct.match[k].length; side++) {
                     if (struct.match[k][side][0] === atomIdx && struct.match[k][side][1] === vertIdx) {
+                        stepType = struct.stepEdges[k];
+                        twist = struct.params[k][1] || 0;
+                        found = true; break;
+                    } else if (struct.match[k][side][0] === jAtomIdx && struct.match[k][side][1] === jVertIdx) {
                         stepType = struct.stepEdges[k];
                         twist = struct.params[k][1] || 0;
                         found = true; break;

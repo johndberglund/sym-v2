@@ -154,15 +154,14 @@ export class StateManager {
         }
 
         // 2. Hit test endpoints
-        for (let j = 0; j < this.paramPts.length; j++) {
+        for (let j = 1; j < this.paramPts.length; j++) {
             if (!this.paramPts[j]) continue;
-            if (j === 0 && metric !== 0) continue; // Global handle is Euclidean-only
             const [P, Q] = this.paramPts[j];
             
             const sP = projectFn(GeometryMath.multMatVect(this.homeMat, P));
             const sQ = projectFn(GeometryMath.multMatVect(this.homeMat, Q));
             
-            if (j > 0 && sP && Math.abs(screenPos[0] - sP.u) < hitRadius && Math.abs(screenPos[1] - sP.v) < hitRadius) {
+            if (sP && Math.abs(screenPos[0] - sP.u) < hitRadius && Math.abs(screenPos[1] - sP.v) < hitRadius) {
                 this.editState = {
                     active: true, paramNum: j, paramEnd: 0,
                     dragFixedScene: Q, dragLine: GeneratorFactory.points2Line(P, Q, metric),
@@ -193,35 +192,6 @@ export class StateManager {
         
         const { paramNum, paramEnd, dragLine, dragFixedScene } = this.editState;
         
-        if (paramNum === 0 && metric === 0) {
-            const P = this.paramPts[0][0]; // Center
-            const Q = this.paramPts[0][1]; // Vertex 0
-            const dx1 = Q[1] - P[1], dy1 = Q[2] - P[2];
-            const dx2 = mouseScene[1] - P[1], dy2 = mouseScene[2] - P[2];
-            
-            const len1 = Math.hypot(dx1, dy1);
-            const len2 = Math.hypot(dx2, dy2);
-            if (len1 < 1e-5 || len2 < 1e-5) return false;
-            
-            const scale = len2 / len1;
-            const angle = Math.atan2(dy2, dx2) - Math.atan2(dy1, dx1);
-            
-            const cosA = Math.cos(angle) * scale;
-            const sinA = Math.sin(angle) * scale;
-            
-            const tx = P[1] - P[1]*cosA + P[2]*sinA;
-            const ty = P[2] - P[1]*sinA - P[2]*cosA;
-            
-            const M = [
-                [1, 0, 0],
-                [tx, cosA, -sinA],
-                [ty, sinA, cosA]
-            ];
-            
-            this.homeMat = GeometryMath.multMatMat(this.editState.dragStartHomeMat, M);
-            return "redraw";
-        }
-        
         const F = GeneratorFactory.geomFootOfPerp(mouseScene, dragLine, metric);
 
         if (paramEnd === -1) {
@@ -244,7 +214,7 @@ export class StateManager {
             if (GeneratorFactory.geomDist(F, dragFixedScene, metric) < 1e-4) return false;
             const newLen = GeneratorFactory.geomDist(F, dragFixedScene, metric);
             this.modelStructure.params[paramNum][0] = newLen;
-            return true; // true means parameter changed
+            return { type: 'length', F: F }; 
         }
         return false;
     }
