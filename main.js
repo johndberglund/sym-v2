@@ -15,6 +15,7 @@ let projector;
 let renderer;
 let math = new GeometryMath(-1); // Default to Hyperbolic
 let appMode = 'draw'; // 'draw' or 'edit'
+let morphMode = false;
 let hZoom = 1.0; // Global magnification factor
 let kVal = 1.0;  // Projection offset (1 = Poincare, 0 = Klein)
 let screenOffX = 0; // Horizontal screen pan
@@ -50,6 +51,20 @@ function update() {
     const kalis = kalisRaw.split('*').slice(1).map(part => parseNumList(part));
 
     const res = parser.parse(h, x, cones, kalis);
+
+    let isNewOrbifold = false;
+    if (!morphMode && (!state.modelOrbifold || state.modelOrbifold.string !== res.string)) {
+        state.homeMat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        state.globalMotifs = [];
+        screenOffX = 0;
+        screenOffY = 0;
+        if (projector) {
+            projector.offX = 0;
+            projector.offY = 0;
+        }
+        isNewOrbifold = true;
+    }
+
     state.modelOrbifold = res;
 
     // Update metric math based on detected geometry
@@ -80,6 +95,7 @@ function update() {
     state.townMats = genRes.townMats || [];
     state.paramPts = genRes.paramPts || [];
     state.modelStructure = genRes.structure;
+    state.modelFDCent = genRes.modelFDCent || [1, 0, 0];
 
     draw();
 }
@@ -253,8 +269,15 @@ function draw() {
         // 3. Draw Active Preview
         if (isDrawing && posA3d && posB3d) {
             const invHome = GeneratorFactory.inverse(state.homeMat);
-            const P_model = GeometryMath.multMatVect(invHome, posA3d);
-            const Q_model = GeometryMath.multMatVect(invHome, posB3d);
+            const homeA = GeometryMath.multMatVect(invHome, posA3d);
+            const homeB = GeometryMath.multMatVect(invHome, posB3d);
+
+            // Pull back to Model space using inverse of the closest Town FD
+            const bestIdx = state.getClosestTownMatIndex(homeA, math.metric, GeneratorFactory);
+            const invTown = GeneratorFactory.inverse(state.townMats[bestIdx]);
+
+            const P_model = GeometryMath.multMatVect(invTown, homeA);
+            const Q_model = GeometryMath.multMatVect(invTown, homeB);
 
             ctx.strokeStyle = 'rgba(0,0,0,0.5)';
             mats.forEach(M => {
@@ -281,9 +304,34 @@ function draw() {
             }
         }
 
+        // Draw Frieze Translation Axis
+        if (state.modelOrbifold && state.modelOrbifold.geometry === 'F' && zPass >= 0) {
+            let yOff = 0;
+            const str = state.modelOrbifold.string;
+            if (str === '∞*' || str === '2*∞' || str === '*22∞') {
+                if (state.modelFD && state.modelFD.length >= 4) {
+                    yOff = state.modelFD[2][2]; // Align to the bottom edge mirror
+                }
+            }
+            const P_left = GeometryMath.multMatVect(state.homeMat, [1, -10000, yOff]);
+            const P_right = GeometryMath.multMatVect(state.homeMat, [1, 10000, yOff]);
+            const start = projector.project(P_left, kVal, hZoom, math.metric);
+            const end = projector.project(P_right, kVal, hZoom, math.metric);
+            if (start && end) {
+                ctx.beginPath();
+                ctx.moveTo(start.u, start.v);
+                ctx.lineTo(end.u, end.v);
+                ctx.strokeStyle = 'rgba(0, 150, 255, 0.6)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([8, 8]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+        }
+
         // 4. Draw Parameter Handles (Edit Mode)
         if (appMode === 'edit' && state.paramPts && zPass >= 0) {
-            for (let j = 1; j < state.paramPts.length; j++) {
+            for (let j = 0; j < state.paramPts.length; j++) {
                 if (!state.paramPts[j]) continue;
                 const [P, Q, twist] = state.paramPts[j];
                 
@@ -295,25 +343,25 @@ function draw() {
                 if (!startP) continue;
                 ctx.moveTo(startP.u, startP.v);
                 renderer.drawSegment(ctx, Pv, Qv, kVal, hZoom, math.metric, 0);
-                ctx.strokeStyle = "rgba(0, 200, 0, 0.8)";
+                ctx.strokeStyle = j === 0 ? "rgba(0, 0, 255, 0.8)" : "rgba(0, 200, 0, 0.8)";
                 ctx.lineWidth = 3;
                 ctx.stroke();
                 
                 const sP = projector.project(Pv, kVal, hZoom, math.metric);
                 const sQ = projector.project(Qv, kVal, hZoom, math.metric);
                 
-                if (sP) {
+                if (sP && j > 0) {
                     ctx.beginPath(); ctx.arc(sP.u, sP.v, 5, 0, Math.PI * 2);
                     ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 0) ? "yellow" : "green";
                     ctx.fill(); ctx.stroke();
                 }
                 if (sQ) {
                     ctx.beginPath(); ctx.arc(sQ.u, sQ.v, 5, 0, Math.PI * 2);
-                    ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 1) ? "yellow" : "green";
+                    ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 1) ? "yellow" : (j === 0 ? "blue" : "green");
                     ctx.fill(); ctx.stroke();
                 }
                 
-                if (state.modelStructure.stepEdges[j] === 3 || state.modelStructure.stepEdges[j] === 8) {
+                if (j > 0 && (state.modelStructure.stepEdges[j] === 3 || state.modelStructure.stepEdges[j] === 8)) {
                     const t = Math.max(0, Math.min(1, twist));
                     let twistPt = GeneratorFactory.vectPlus(GeneratorFactory.scalarVect(1 - t, P), GeneratorFactory.scalarVect(t, Q));
                     if (math.metric !== 0) {
@@ -418,6 +466,7 @@ document.getElementById('gallery-close').onclick = () => galleryPanel.style.disp
 // Mode Listeners
 document.getElementById('mode-draw').onchange = () => { appMode = 'draw'; draw(); };
 document.getElementById('mode-edit').onchange = () => { appMode = 'edit'; draw(); };
+document.getElementById('mode-morph').onchange = (e) => { morphMode = e.target.checked; };
 
 // k-Model Listeners
 const kSlider = document.getElementById('k-slider');
@@ -470,8 +519,23 @@ canvas.onmousemove = (e) => {
     if (isPanning) {
         const cur3d = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
         if (posA3d && cur3d) {
-            const trans = GeneratorFactory.transMat(posA3d, cur3d, math.metric);
-            state.homeMat = GeometryMath.multMatMat(trans, dragStartHomeMat);
+                if (state.modelOrbifold && state.modelOrbifold.geometry === 'F') {
+                    const invHome = GeneratorFactory.inverse(dragStartHomeMat);
+                    const mA = GeometryMath.multMatVect(invHome, posA3d);
+                    const mB = GeometryMath.multMatVect(invHome, cur3d);
+                    const dx = mB[1] - mA[1]; // Constrain strictly to X-axis translation
+                    const mTrans = [
+                        [1, 0, 0],
+                        [dx, 1, 0],
+                        [0, 0, 1]
+                    ];
+                    state.homeMat = GeometryMath.multMatMat(dragStartHomeMat, mTrans);
+                } else if (state.modelOrbifold && state.modelOrbifold.geometry === 'R') {
+                    return; // Rosettes are rigidly locked to the center; block panning entirely
+                } else {
+                    const trans = GeneratorFactory.transMat(posA3d, cur3d, math.metric);
+                    state.homeMat = GeometryMath.multMatMat(trans, dragStartHomeMat);
+                } 
             
             // Slide Town/Update Home 
             const shiftMat = state.updateHome(math, GeneratorFactory);
@@ -488,10 +552,11 @@ canvas.onmousemove = (e) => {
         const mouseScene = projector.unproject(e.offsetX, e.offsetY, kVal, math.metric, hZoom, e.shiftKey);
         if (!mouseScene) return;
         
-        const invHome = GeneratorFactory.inverse(state.homeMat);
+        const invHome = GeneratorFactory.inverse(state.editState.dragStartHomeMat || state.homeMat);
         const mouseModel = GeometryMath.multMatVect(invHome, mouseScene);
         
-        if (state.updateParamDrag(mouseModel, math.metric, GeneratorFactory)) {
+        const dragResult = state.updateParamDrag(mouseModel, math.metric, GeneratorFactory);
+        if (dragResult === true) {
             const genRes = GeneratorFactory.generate(state.modelOrbifold, state.modelStructure);
             state.modelFD = genRes.vertices || [];
             state.modelFDFill = genRes.modelFDFill || genRes.vertices || [];
@@ -501,6 +566,9 @@ canvas.onmousemove = (e) => {
             state.townMats = genRes.townMats || [];
             state.paramPts = genRes.paramPts || [];
             state.modelStructure = genRes.structure;
+            state.modelFDCent = genRes.modelFDCent || [1, 0, 0];
+            draw();
+        } else if (dragResult === "redraw") {
             draw();
         }
         return;
@@ -547,12 +615,18 @@ canvas.onmouseup = (e) => {
     }
 
     if (!isDrawing || !posA3d || !posB3d) { isDrawing = false; return; }
-    // Pull back from Scene Space to Model space using inverse of homeMat
+    // Pull back from Scene Space to Model space using inverse of homeMat and closest Town FD
     const invHome = GeneratorFactory.inverse(state.homeMat);
+    const homeA = GeometryMath.multMatVect(invHome, posA3d);
+    const homeB = GeometryMath.multMatVect(invHome, posB3d);
+
+    const bestIdx = state.getClosestTownMatIndex(homeA, math.metric, GeneratorFactory);
+    const invTown = GeneratorFactory.inverse(state.townMats[bestIdx]);
+
     state.globalMotifs.push({
         type: 'line',
-        p1: GeometryMath.multMatVect(invHome, posA3d),
-        p2: GeometryMath.multMatVect(invHome, posB3d),
+        p1: GeometryMath.multMatVect(invTown, homeA),
+        p2: GeometryMath.multMatVect(invTown, homeB),
         color: '#000'
     });
     posA = [0, 0]; posB = [0, 0];

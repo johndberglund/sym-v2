@@ -25,7 +25,7 @@ export class GeneratorFactory {
 
         // B. Solve and Glue atom geometry
         let atoms = this.buildAtomPtList(structure, mData, metric);
-        let paramPts = this.buildParamPtList(structure, atoms, mData);
+        let paramPts = this.buildParamPtList(structure, atoms, mData, metric);
 
         // C. Build the True Boundary (Border FD)
         const { borderFD, genMaps } = this.buildBorderFD(structure);
@@ -33,13 +33,30 @@ export class GeneratorFactory {
 
         // D. Recenter the FD to the origin [1, 0, 0]
         const originFDCent = this.getModelFDCenter(modelFD, metric);
-        const recenterMat = this.transMat(originFDCent, [1, 0, 0], metric);
+        let recenterMat = this.transMat(originFDCent, [1, 0, 0], metric);
+
+        if (orbifoldRes.geometry === 'F') {
+            const str = orbifoldRes.string;
+            if (str === '∞*' || str === '2*∞' || str === '*22∞') {
+                const tempFD = modelFD.map(p => GeometryMath.multMatVect(recenterMat, p));
+                if (tempFD.length >= 4) {
+                    const yOff = tempFD[2][2];
+                    const shiftMat = [
+                        [1, 0, 0],
+                        [0, 1, 0],
+                        [-yOff, 0, 1]
+                    ];
+                    recenterMat = this.multMatMat(shiftMat, recenterMat);
+                }
+            }
+        }
+
         modelFD = modelFD.map(p => GeometryMath.multMatVect(recenterMat, p));
         atoms = atoms.map(atom => atom.map(p => GeometryMath.multMatVect(recenterMat, p)));
-        paramPts = paramPts.map(item => {
+        paramPts = paramPts.map((item, idx) => {
             if (!item) return null;
             return [
-                GeometryMath.multMatVect(recenterMat, item[0]),
+                idx === 0 ? [1, 0, 0] : GeometryMath.multMatVect(recenterMat, item[0]),
                 GeometryMath.multMatVect(recenterMat, item[1]),
                 item[2]
             ];
@@ -47,16 +64,12 @@ export class GeneratorFactory {
 
         // Determine Frieze/Rosette infinity edges
         let isInfEdge = new Array(borderFD.length).fill(false);
-        if (orbifoldRes.geometry === 'F' || orbifoldRes.geometry === 'R') {
+        if (orbifoldRes.geometry === 'R') {
             for (let i = 0; i < borderFD.length; i++) {
                 let [atomIdx, vertIdx] = borderFD[i];
                 let atom = structure.atomList[atomIdx];
                 let type = atom[0];
                 if (type.startsWith("R3") && vertIdx === 0) isInfEdge[i] = true;
-                if (type.startsWith("R4")) {
-                    if (vertIdx === 0 && atom[1] === INF) isInfEdge[i] = true;
-                    if (vertIdx === 2 && atom[2] === INF) isInfEdge[i] = true;
-                }
             }
         }
 
@@ -86,17 +99,19 @@ export class GeneratorFactory {
             modelFDSegments.push([modelFDFill[i], modelFDFill[(i + 1) % n]]);
         }
 
+        const modelFDCent = this.getModelFDCenter(modelFD, metric);
+
         // E. Derive the Generators
         const allGenMats = this.buildAllGenMats(modelFD, borderFD, genMaps, structure, metric);
-        const genMats = this.deduplicateGenerators(allGenMats, metric);
+        const genMats = this.deduplicateGenerators(allGenMats, modelFDCent, metric);
 
         // F. Generate Tiling Yard (immediate neighbors)
         const yardMats = this.buildYardMats(modelFD, genMats, metric);
 
         // G. Generate Town (all visible FDs on screen via BFS)
-        const townMats = this.buildTownMats(modelFD, genMats, metric);
+        const townMats = this.buildTownMats(modelFD, genMats, modelFDCent, metric);
 
-        return { atoms, vertices: modelFD, structure, genMats, yardMats, townMats, paramPts, modelFDFill, modelFDSegments };
+        return { atoms, vertices: modelFD, structure, genMats, yardMats, townMats, paramPts, modelFDFill, modelFDSegments, modelFDCent };
     }
 
     /**
@@ -111,19 +126,26 @@ export class GeneratorFactory {
         let isRosette = orbifoldRes.isRosette;
         
         let stepEdgeCount = 0;
-        const stepEdges = [0];
-        const params = [0];
+        let defLen = metric === 0 ? 0.5 : 2.0;
+        const stepEdges = [0]; 
+        const params = [0]; 
         const atomList = [];
         let newCone = [...orbifoldRes.cones];
         let newKali = [];
 
         // Step 3: Handles (Add pairs of negative indices)
         for (let i = 0; i < handle; i++) {
-            stepEdgeCount++;
-            newCone.push(-stepEdgeCount);
-            newCone.push(-stepEdgeCount);
-            stepEdges.push(3);
-            params.push([2, 0]);
+            if (metric === 0) {
+                // A Euclidean Torus requires 2 independent parameters (width and height)
+                stepEdgeCount++; newCone.push(-stepEdgeCount); stepEdges.push(3); params.push([defLen, 0]);
+                stepEdgeCount++; newCone.push(-stepEdgeCount); stepEdges.push(3); params.push([defLen, 0]);
+            } else {
+                stepEdgeCount++;
+                newCone.push(-stepEdgeCount);
+                newCone.push(-stepEdgeCount);
+                stepEdges.push(3);
+                params.push([defLen, 0]);
+            }
         }
 
         // Step 2: Crosscaps
@@ -131,7 +153,7 @@ export class GeneratorFactory {
             stepEdgeCount++;
             newCone.push(-stepEdgeCount);
             stepEdges.push(2);
-            params.push([2]);
+            params.push([defLen]);
         }
 
         if (kalis.length > 0) {
@@ -149,7 +171,7 @@ export class GeneratorFactory {
                 for (let i = 1; i < kalis.length; i++) {
                     stepEdgeCount++;
                     newKali.push(-stepEdgeCount);
-                    stepEdges.push(1); params.push([2]);
+                    stepEdges.push(1); params.push([defLen]);
                     newKali.push(...processedKalis[i]);
                 }
                 for (let i = stepEdgeCount; i > minStart; i--) newKali.push(-i);
@@ -161,7 +183,8 @@ export class GeneratorFactory {
                     newCone.splice(i, 1);
                     stepEdgeCount++;
                     newKali.push(-stepEdgeCount);
-                    stepEdges.push(4); params.push([2]);
+                    stepEdges.push(4); 
+                    params.push([defLen]);
                     i--;
                 }
             }
@@ -171,7 +194,8 @@ export class GeneratorFactory {
                 if (newKali[i] === 2 && newKali[i + 1] === 2) {
                     stepEdgeCount++;
                     newKali.splice(i, 2, -stepEdgeCount);
-                    stepEdges.push(6); params.push([2]);
+                    stepEdges.push(6); 
+                    params.push([defLen]);
                 }
             }
 
@@ -205,7 +229,7 @@ export class GeneratorFactory {
                     atomList.push(["S3", n, step, 2]); // *22n, 2*n
                 } else {
                     stepEdgeCount++;
-                    stepEdges.push(9); params.push([2]);
+                    stepEdges.push(9); params.push([defLen]);
                     atomList.push(["S3", k1, -stepEdgeCount, 2]); // *nn
                     atomList.push(["S3", k2, -stepEdgeCount, 2]);
                 }
@@ -226,7 +250,8 @@ export class GeneratorFactory {
                         if (isRect) atomList.push(["R4C", newCone[i], -stepEdgeCount]);
                         else atomList.push([this.findPCase(newCone[i], -stepEdgeCount), newCone[i], -stepEdgeCount]);
                         newKali.push(-stepEdgeCount);
-                        stepEdges.push(7); params.push([2]);
+                        stepEdges.push(7); 
+                        params.push([defLen]);
                     }
                 }
             }
@@ -241,7 +266,8 @@ export class GeneratorFactory {
                     let sheet = this.rotList([newKali[0], newKali[1], -stepEdgeCount]);
                     atomList.push(["S" + (3 + sheet[3]), sheet[0], sheet[1], sheet[2]]);
                     newKali.splice(0, 2, -stepEdgeCount);
-                    stepEdges.push(9); params.push([2]);
+                    stepEdges.push(9); 
+                    params.push([defLen]);
                 }
                 if (newKali.length === 3) {
                     let sheet = this.rotList([newKali[0], newKali[1], newKali[2]]);
@@ -258,7 +284,8 @@ export class GeneratorFactory {
                 if (newCone[i] === 2 && newCone[i + 1] === 2) {
                     stepEdgeCount++;
                     newCone.splice(i, 2, -stepEdgeCount);
-                    stepEdges.push(5); params.push([2]);
+                    stepEdges.push(5); 
+                    params.push([defLen]);
                     i--;
                 }
             }
@@ -295,7 +322,8 @@ export class GeneratorFactory {
                     atomList.push(["S3", n / 2, step, 2]); // nx, n22
                 } else {
                     stepEdgeCount++;
-                    stepEdges.push(8); params.push([2, 0]);
+                    stepEdges.push(8); 
+                    params.push([defLen, 0]);
                     atomList.push(["S3", c1 / 2, -stepEdgeCount, 2]); // nn
                     atomList.push(["S3", c2 / 2, -stepEdgeCount, 2]);
                 }
@@ -311,7 +339,8 @@ export class GeneratorFactory {
                     let pillow = this.rotList([newCone[0], newCone[1], -stepEdgeCount]);
                     atomList.push(["P" + (6 + pillow[3]), pillow[0], pillow[1], pillow[2]]);
                     newCone.splice(0, 2, -stepEdgeCount);
-                    stepEdges.push(8); params.push([2, 0]);
+                    stepEdges.push(8); 
+                    params.push([defLen, 0]);
                 }
                 if (newCone.length === 3) {
                     let pillow = this.rotList([newCone[0], newCone[1], newCone[2]]);
@@ -389,11 +418,19 @@ export class GeneratorFactory {
             }
             atomPtList.push(shape);
         });
+
         return atomPtList;
     }
 
-    static buildParamPtList(struct, atoms, mData) {
+    static buildParamPtList(struct, atoms, mData, metric) {
         const paramPtList = [null];
+        if (metric === 0 && atoms.length > 0 && atoms[0].length > 1) {
+            let cx = 0, cy = 0;
+            atoms[0].forEach(p => { cx += p[1]; cy += p[2]; });
+            cx /= atoms[0].length; cy /= atoms[0].length;
+            paramPtList[0] = [[1, cx, cy], atoms[0][0], 0];
+        }
+        
         for (let j = 1; j < mData.match.length; j++) {
             if (!mData.match[j] || mData.match[j].length === 0) {
                 paramPtList.push(null);
@@ -422,15 +459,18 @@ export class GeneratorFactory {
     }
 
     static getRectangle(type, p, metric) {
-        return [[1, -0.5, -0.5], [1, 0.5, -0.5], [1, 0.5, 0.5], [1, -0.5, 0.5]];
+        let w = (p[0] !== undefined && p[0] !== INF) ? p[0] / 2 : 0.5;
+        let h = (p[1] !== undefined && p[1] !== INF) ? p[1] / 2 : 0.5;
+        return [[1, -w, h], [1, w, h], [1, w, -h], [1, -w, -h]];
     }
 
     static getRosette(type, p, metric) {
         const n = p[0] === INF ? 999999 : p[0];
         const A = (type === "R3_n") ? (2 * Math.PI / n) : (Math.PI / n);
+        const R = 2.0; // Scaled up so it fills the screen gracefully after global param scale
         return [
-            [1, Math.cos(A), Math.sin(A)], // V0: Outer Crust
-            [1, 1, 0],                     // V1: Right Radius
+            [1, R * Math.cos(A), R * Math.sin(A)], // V0: Outer Crust
+            [1, R, 0],                             // V1: Right Radius
             [1, 0, 0]                      // V2: Cone Origin
         ];
     }
@@ -535,7 +575,7 @@ export class GeneratorFactory {
         } else if (metric === 1) {
             sideAT = Math.sqrt(Math.max(0, 1 - sideAX * sideAX - sideAY * sideAY));
         } else {
-            sideAT = -0.25; // Scale factor for Euclidean (Arbitrary size)
+                sideAT = -0.5; // Scale factor for Euclidean (Arbitrary size)
         }
         const sideA = [sideAT, sideAX, -sideAY];
         const res = [
@@ -556,8 +596,7 @@ export class GeneratorFactory {
 
     static solve2Ang(alpha, beta, gamma, metric) {
         if (metric === 0) {
-            const scale = 0.25;
-            const l = alpha * scale, a = Math.abs(beta), b = Math.abs(gamma), h = scale; 
+            const l = alpha, a = Math.abs(beta), b = Math.abs(gamma), h = 0.5; 
             return [[1, l + h / Math.tan(b), h], [1, -h / Math.tan(a), h], [1, 0, 0], [1, l, 0]];
         }
         beta = -beta;
@@ -579,9 +618,8 @@ export class GeneratorFactory {
 
     static solve1Ang(alpha, beta, gamma, metric) {
         if (metric === 0) {
-            const scale = 0.25;
-            const l1 = alpha * scale, l2 = Math.abs(beta) * scale, h = scale;
-            return [[1, l1, l2 + h], [1, -scale, l2 + h], [1, 0, l2], [1, 0, 0], [1, l1, 0]];
+            const l1 = alpha, l2 = Math.abs(beta), h = 0.5;
+            return [[1, l1, l2 + h], [1, -0.5, l2 + h], [1, 0, l2], [1, 0, 0], [1, l1, 0]];
         }
         beta = -beta;
         const sideC = [0, 1, 0];
@@ -604,9 +642,8 @@ export class GeneratorFactory {
 
     static solve0Ang(alpha, beta, gamma, metric) {
         if (metric === 0) {
-            const scale = 0.25;
-            const l1 = alpha * scale, l2 = Math.abs(beta) * scale, l3 = Math.abs(gamma) * scale;
-            return [[1, l1, l2 + scale], [1, -scale, l2 + scale], [1, 0, l2], [1, 0, 0], [1, l1, 0], [1, l1 + scale, l2 / 2]];
+            const l1 = alpha, l2 = Math.abs(beta), l3 = Math.abs(gamma);
+            return [[1, l1, l2 + 0.5], [1, -0.5, l2 + 0.5], [1, 0, l2], [1, 0, 0], [1, l1, 0], [1, l1 + 0.5, l2 / 2]];
         }
         beta = -beta;
         const sideC = [0, 1, 0];
@@ -685,7 +722,7 @@ export class GeneratorFactory {
     }
 
     static findJoinCoords(type, idx) {
-        if (type.startsWith("R4")) return (idx === 1) ? 1 : 3;
+        if (type.startsWith("R4")) return (idx === 1) ? 0 : 1;
         if (type.startsWith("R3")) return 0;
         
         if (type.startsWith("S")) return (type === "S3") ? idx - 1 : 2 * idx - 2;
@@ -716,55 +753,120 @@ export class GeneratorFactory {
 
         // Dynamic Frieze Strip & Finite Rectangle Engine
         if (type.startsWith("R4")) {
-            let s1 = atom[1] < 0 ? struct.stepEdges[-atom[1]] : 0;
-            let s2 = atom[2] < 0 ? struct.stepEdges[-atom[2]] : 0;
+            let s1 = atom[1] < 0 ? struct.stepEdges[-atom[1]] : (atom[1] === 2 ? 5 : 0);
+            let s2 = atom[2] < 0 ? struct.stepEdges[-atom[2]] : (atom[2] === 2 ? 5 : 0);
 
-            if (vertNum === 0 || vertNum === 2) {
-                if (vertNum === 0 && type === "R4X") return [0, false];
-                if (struct.isFrieze) {
-                    if ((vertNum === 0 || vertNum === 2) && type === "R4K" && (s1 === 6 || s2 === 6)) return [vertNum, false];
-                    return -1;
+            // 1. FRIEZE PATTERNS
+            if (struct.isFrieze) {
+                if (vertNum === 0) return [-1, -1]; // Top is explicitly unglued
+                
+                if (type === "R4") {
+                    if (vertNum === 2) return [-1, -1]; // No horizontal mirrors
+                    
+                    if (atom[1] < 0 && s1 === 2) return (vertNum === 1) ? [3, 2] : [1, 2]; // Step
+                    if (atom[2] < 0 && s2 === 2) return (vertNum === 1) ? [3, 2] : [1, 2]; // Step
+                    if (atom[1] < 0 && s1 === 5) return [vertNum, 3]; // Spinning Hop (half-turns)
+                    if (atom[2] < 0 && s2 === 5) return [vertNum, 3]; // Spinning Hop
+                    
+                    return (vertNum === 1) ? [3, 1] : [1, 1]; // Hop (Translations)
                 }
-                if (type === "R4K" || type === "R4X") return [vertNum, false]; // Mirrors
-                if (s1 === 1 || s1 === 2 || s1 === 3 || s2 === 1 || s2 === 2 || s2 === 3) {
-                    return vertNum === 0 ? [2, true] : [0, true]; // Translations
+                
+                if (type === "R4X") {
+                    // Jump (∞*)
+                    if (vertNum === 2) return [2, 0]; // Horizontal Mirror
+                    return (vertNum === 1) ? [3, 1] : [1, 1]; // Translations
                 }
-                if (s1 === 5 && s2 === 5) return [vertNum, true]; // Half-turns
-                return [vertNum, false]; // Mirrors
+                
+                if (type === "R4K") {
+                    // Sidle (*∞∞), Spinning Sidle (2*∞), Spinning Jump (*22∞)
+                    if (vertNum === 2) {
+                        if (s1 === 4 || s2 === 4) return [2, 3]; // Spinning Sidle (Fold on bottom)
+                        if (s1 === 6 || s2 === 6) return [2, 0]; // Spinning Jump (Mirror on bottom)
+                        return [-1, -1]; // Sidle (*∞∞) has no bottom mirror
+                    }
+                    // Left and Right are always vertical mirrors for R4K
+                    return [vertNum, 0];
+                }
+                
+                // Fallback for native/uncaught configurations (e.g. single mirrors)
+                return [-1, -1];
             }
+
+            // 2. EXPLICIT 2D EUCLIDEAN RECTANGLES
             
-            if (!struct.isFrieze && type === "R4X") {
-                if (vertNum === 1) return [3, 2];
-                if (vertNum === 3) return [1, 2];
+            // Torus "o": Handles
+            if (type === "R4" && s1 === 3 && s2 === 3) {
+                if (vertNum === 0) return [2, 1];
+                if (vertNum === 2) return [0, 1];
+                if (vertNum === 1) return [3, 1];
+                if (vertNum === 3) return [1, 1];
+            }
+            // Klein "xx": Crosscaps
+            if (type === "R4" && s1 === 2 && s2 === 2) {
+                if (vertNum === 0) return [0, 4]; // Crosscap
+                if (vertNum === 2) return [2, 4]; // Crosscap
+                if (vertNum === 1) return [3, 1];
+                if (vertNum === 3) return [1, 1];
+            }
+            // "22x": Half-turns & Crosscap
+            if (type === "R4" && ((s1 === 5 && s2 === 2) || (s1 === 2 && s2 === 5))) {
+                if (vertNum === 0) return [0, 3]; // Half-turn
+                if (vertNum === 2) return [2, 4]; // Crosscap glide
+                if (vertNum === 1) return [3, 1];
+                if (vertNum === 3) return [1, 1];
+            }
+            // "2222": Half-turns
+            if (type === "R4" && s1 === 5 && s2 === 5) {
+                if (vertNum === 0) return [0, 3];
+                if (vertNum === 2) return [2, 3];
+                if (vertNum === 1) return [3, 1];
+                if (vertNum === 3) return [1, 1];
+            }
+            // "**" (pm): Mirrors
+            if (type === "R4K" && s1 === 1 && s2 === 1) {
+                if (vertNum === 0) return [2, 1];
+                if (vertNum === 2) return [0, 1];
+                if (vertNum === 1) return [1, 0];
+                if (vertNum === 3) return [3, 0];
+            }
+            // "*x" (cm): Glide & Mirror
+            if (type === "R4X") {
+                if (vertNum === 0) return [0, 0]; // Mirror
+                if (vertNum === 2) return [2, 4]; // Glide (Crosscap)
+                if (vertNum === 1) return [3, 1]; // Translate
+                if (vertNum === 3) return [1, 1];
+            }
+            // "22*" (pmg): Half-turns & Mirror
+            if (type === "R4K" && s1 === 4 && s2 === 4) {
+                if (vertNum === 0) return [0, 3];
+                if (vertNum === 1) return [1, 0];
+                if (vertNum === 2) return [2, 3];
+                if (vertNum === 3) return [3, 0];
+            }
+            // "*2222" (pmm): Mirrors
+            if (type === "R4K" && s1 === 6 && s2 === 6) {
+                if (vertNum === 0) return [0, 0];
+                if (vertNum === 2) return [2, 0];
+                if (vertNum === 1) return [1, 0];
+                if (vertNum === 3) return [3, 0];
+            }
+            // "2*22" (cmm): Centro-symmetric half-turn & 3 Mirrors
+            if (type === "R4K" && ((s1 === 6 && s2 === 4) || (s1 === 4 && s2 === 6))) {
+                if (vertNum === 0) return [0, 0]; // Mirror
+                if (vertNum === 1) return [1, 0]; // Mirror
+                if (vertNum === 2) return [2, 3]; // Centro-symmetric (Half-turn)
+                if (vertNum === 3) return [3, 0]; // Mirror
             }
 
-            if (struct.isFrieze && type === "R4") {
-                if (atom[1] === INF && s2 === 2) {
-                    if (vertNum === 1) return [3, 2];
-                    if (vertNum === 3) return [1, 2];
-                }
-                if (atom[2] === INF && s1 === 2) {
-                    if (vertNum === 1) return [3, 2];
-                    if (vertNum === 3) return [1, 2];
-                }
-                if (s1 === 5 && atom[2] === INF) {
-                    if (vertNum === 1) return [1, true];
-                    if (vertNum === 3) return [3, true];
-                }
-                if (s2 === 5 && atom[1] === INF) {
-                    if (vertNum === 1) return [1, true];
-                    if (vertNum === 3) return [3, true];
-                }
-            }
-
+            // Fallback for native/uncaught configurations (e.g. single mirrors)
             let pVal = atom[(vertNum === 1) ? 1 : 2];
             if (pVal < 0) return -1; // Native Step Edge (Crosscaps, Folds)
-            if (pVal === 2) return [vertNum, true]; // Native Half-Turn
+            if (pVal === 2) return [vertNum, 3];
             
-            if (type === "R4K") return [vertNum, false]; // Mirrors
-            if (type === "R4C") return (vertNum === 1) ? [vertNum, true] : [vertNum, false]; // Cone/Kali mix
+            if (type === "R4K") return [vertNum, 0];
+            if (type === "R4C") return (vertNum === 1) ? [vertNum, 3] : [vertNum, 0];
             
-            return (vertNum === 1) ? [3, true] : [1, true]; // Translate Strip
+            return (vertNum === 1) ? [3, 1] : [1, 1];
         }
 
         // Generic logic checking if standard parameters generated a step edge natively!
@@ -902,6 +1004,8 @@ export class GeneratorFactory {
                     }
                 }
                 if (!found) genMaps.push([-1, -1]);
+            } else if (Array.isArray(result) && result[0] === -1 && result[1] === -1) {
+                genMaps.push([-1, -1]);
             } else {
                 let [mappedVert, isDirect] = result;
                 let orient = isDirect === true ? 1 : (isDirect === false ? 0 : isDirect);
@@ -920,16 +1024,6 @@ export class GeneratorFactory {
 
             const Pi = modelFD[i], Qi = modelFD[(i + 1) % n];
 
-            if (orient === 0) { allGenMats.push(this.reflMat(this.points2Line(Pi, Qi, metric), metric)); continue; }
-            if (orient === 1) {
-                const Pj = modelFD[j], Qj = modelFD[(j + 1) % n];
-                allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qj, Pj, 0, metric)); continue;
-            }
-            if (orient === 2) {
-                const Pj = modelFD[j], Qj = modelFD[(j + 1) % n];
-                allGenMats.push(this.isomSeg2SegFlip(Pi, Qi, Pj, Qj, metric)); continue;
-            }
-
             let stepType = 0, twist = 0;
             let [atomIdx, vertIdx] = borderFD[i];
             for (let k = 1; k <= struct.firstInnerMatch; k++) {
@@ -944,21 +1038,46 @@ export class GeneratorFactory {
                 }
                 if (found) break;
             }
-            if (j !== i) {
+
+            if (orient === 0) { allGenMats.push(this.reflMat(this.points2Line(Pi, Qi, metric), metric)); continue; }
+            if (orient === 1) {
                 const Pj = modelFD[j], Qj = modelFD[(j + 1) % n];
-                allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qj, Pj, twist, metric));
-            } else {
-                switch (stepType) {
-                    case 4: case 5: allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qi, Pi, 0, metric)); break;
-                    case 6: case 7: allGenMats.push(this.reflMat(this.points2Line(Pi, Qi, metric), metric)); break;
-                    case 2: {
-                        let mid1 = this.geomMidPoint(Pi, Qi, metric);
-                        allGenMats.push(this.isomSeg2SegFlip(Pi, mid1, mid1, Qi, metric));
-                        allGenMats.push(this.isomSeg2SegFlip(Qi, mid1, mid1, Pi, metric)); break;
-                    }
-                    default: allGenMats.push(null);
-                }
+                allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qj, Pj, twist, metric)); continue;
             }
+            if (orient === 2) {
+                const Pj = modelFD[j], Qj = modelFD[(j + 1) % n];
+                allGenMats.push(this.isomSeg2SegFlip(Pi, Qi, Pj, Qj, metric)); continue;
+            }
+            if (orient === 3) {
+                allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qi, Pi, 0, metric)); continue;
+            }
+            if (orient === 4) {
+                let mid1 = this.geomMidPoint(Pi, Qi, metric);
+                allGenMats.push(this.isomSeg2SegFlip(Pi, mid1, mid1, Qi, metric));
+                allGenMats.push(this.isomSeg2SegFlip(Qi, mid1, mid1, Pi, metric)); 
+                continue; // Crosscap (2 generators!)
+            }
+
+            if (orient === -1) {
+                if (j !== i) {
+                    const Pj = modelFD[j], Qj = modelFD[(j + 1) % n];
+                    allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qj, Pj, twist, metric));
+                } else {
+                    switch (stepType) {
+                        case 4: case 5: allGenMats.push(this.isomSeg2Seg(Pi, Qi, Qi, Pi, 0, metric)); break;
+                        case 6: case 7: allGenMats.push(this.reflMat(this.points2Line(Pi, Qi, metric), metric)); break;
+                        case 2: {
+                            let mid1 = this.geomMidPoint(Pi, Qi, metric);
+                            allGenMats.push(this.isomSeg2SegFlip(Pi, mid1, mid1, Qi, metric));
+                            allGenMats.push(this.isomSeg2SegFlip(Qi, mid1, mid1, Pi, metric)); break;
+                        }
+                        default: allGenMats.push(null);
+                    }
+                }
+                continue;
+            }
+
+            allGenMats.push(null);
         }
         return allGenMats;
     }
@@ -1075,12 +1194,12 @@ export class GeneratorFactory {
         return [raw[0] * s, raw[1] * s, raw[2] * s];
     }
 
-    static deduplicateGenerators(allGenMats, metric) {
+    static deduplicateGenerators(allGenMats, testPt, metric) {
         const uniqGens = [];
         const mappedCents = allGenMats.map(mat => {
             if (!mat) return null;
-            const cent = GeometryMath.multMatVect(mat, [1, 0, 0]);
-            return this.geomDist(cent, [1, 0, 0], metric) < 1e-4 ? null : cent;
+            const cent = GeometryMath.multMatVect(mat, testPt);
+            return this.geomDist(cent, testPt, metric) < 1e-4 ? null : cent;
         });
         
         for (let i = 0; i < mappedCents.length; i++) {
@@ -1108,7 +1227,7 @@ export class GeneratorFactory {
         return yardMats;
     }
 
-    static buildTownMats(modelFD, genMats, metric) {
+    static buildTownMats(modelFD, genMats, testPt, metric) {
         const identity = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
         if (!genMats || genMats.length === 0) return [identity];
         
@@ -1123,7 +1242,7 @@ export class GeneratorFactory {
         let head = 0;
         while (head < queue.length && townMats.length < maxTiles) {
             const currentMat = queue[head++];
-            const center = GeometryMath.multMatVect(currentMat, [1, 0, 0]);
+            const center = GeometryMath.multMatVect(currentMat, testPt);
             
             if (metric === -1 && center[0] > tMax) continue;
             if (metric === 0 && (center[1]*center[1] + center[2]*center[2]) > dMax*dMax) continue;

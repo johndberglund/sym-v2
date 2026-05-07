@@ -135,7 +135,7 @@ export class OrbifoldParser {
         });
         const displayDots = (res.isRosette && res.dots === 0) ? 1 : res.dots;
         s += ".".repeat(displayDots) + "×".repeat(res.crosscap);
-        return s || "";
+        return s || "11";
     }
 }
 
