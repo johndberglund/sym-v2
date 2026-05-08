@@ -35,7 +35,9 @@ export class GeneratorFactory {
         const originFDCent = this.getModelFDCenter(modelFD, metric);
         let recenterMat = this.transMat(originFDCent, [1, 0, 0], metric);
 
-        if (orbifoldRes.geometry === 'F') {
+        if (orbifoldRes.geometry === 'R') {
+            recenterMat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        } else if (orbifoldRes.geometry === 'F') {
             const str = orbifoldRes.string;
             if (str === '∞*' || str === '2*∞' || str === '*22∞') {
                 const tempFD = modelFD.map(p => GeometryMath.multMatVect(recenterMat, p));
@@ -205,7 +207,7 @@ export class GeneratorFactory {
 
             if (isRosette && newCone.length === 0 && newKali.length === 1) {
                 stepEdgeCount++;
-                stepEdges.push(10); params.push([2.0]);
+                stepEdges.push(10); params.push([0.8]);
                 atomList.push(["R3_star", newKali[0], -stepEdgeCount]); // *n. Rosette
                 return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch, isFrieze };
             }
@@ -338,7 +340,7 @@ export class GeneratorFactory {
 
             if (isRosette && newCone.length === 1) {
                 stepEdgeCount++;
-                stepEdges.push(10); params.push([2.0]);
+                stepEdges.push(10); params.push([0.8]);
                 atomList.push(["R3_n", newCone[0], -stepEdgeCount]); // n. Rosette
                 return { atomList: atomList.reverse(), stepEdges, params, firstInnerMatch, isFrieze };
             }
@@ -499,7 +501,7 @@ export class GeneratorFactory {
     static getRosette(type, p, metric) {
         const n = p[0] === INF ? 999999 : p[0];
         const A = (type === "R3_n") ? (2 * Math.PI / n) : (Math.PI / n);
-        const R = (p[1] !== undefined) ? p[1] : 2.0;
+        const R = (p[1] !== undefined) ? p[1] : 0.8;
         return [
             [1, R * Math.cos(A), R * Math.sin(A)], // V0: Outer Crust
             [1, R, 0],                             // V1: Right Radius

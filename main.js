@@ -18,8 +18,6 @@ let appMode = 'draw'; // 'draw' or 'edit'
 let morphMode = false;
 let hZoom = 1.0; // Global magnification factor
 let kVal = 1.0;  // Projection offset (1 = Poincare, 0 = Klein)
-let screenOffX = 0; // Horizontal screen pan
-let screenOffY = 0; // Vertical screen pan
 
 let isDrawing = false;
 let posA = [0, 0]; // Screen coordinates
@@ -56,12 +54,6 @@ function update() {
     if (!morphMode && (!state.modelOrbifold || state.modelOrbifold.string !== res.string)) {
         state.homeMat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
         state.globalMotifs = [];
-        screenOffX = 0;
-        screenOffY = 0;
-        if (projector) {
-            projector.offX = 0;
-            projector.offY = 0;
-        }
         isNewOrbifold = true;
     }
 
@@ -154,14 +146,14 @@ function draw() {
     // 1. Draw Disk/Sphere Boundary (Only if not Euclidean)
     if (math.metric !== 0) {
         ctx.beginPath();
-        ctx.arc(projector.cx + screenOffX, projector.cy + screenOffY, projector.r * hZoom, 0, Math.PI * 2);
+        ctx.arc(projector.cx, projector.cy, projector.r * hZoom, 0, Math.PI * 2);
         ctx.strokeStyle = '#ccc';
         ctx.setLineDash([5, 5]);
         ctx.stroke();
         ctx.setLineDash([]);
     }
 
-    const mats = state.yardMats && state.yardMats.length > 0 ? state.yardMats : [[[1,0,0],[0,1,0],[0,0,1]]];
+    const mats = state.townMats && state.townMats.length > 0 ? state.townMats : [[[1,0,0],[0,1,0],[0,0,1]]];
 
     const drawScene = (matsSubset, zPass) => {
         // 1.5 Draw Town Fundamental Domains
@@ -350,12 +342,15 @@ function draw() {
                 const sP = projector.project(Pv, kVal, hZoom, math.metric);
                 const sQ = projector.project(Qv, kVal, hZoom, math.metric);
                 
-                if (sP) {
+                const pIsOrigin = Math.abs(P[1]) < 1e-5 && Math.abs(P[2]) < 1e-5;
+                const qIsOrigin = Math.abs(Q[1]) < 1e-5 && Math.abs(Q[2]) < 1e-5;
+                
+                if (sP && !pIsOrigin) {
                     ctx.beginPath(); ctx.arc(sP.u, sP.v, 5, 0, Math.PI * 2);
                     ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 0) ? "yellow" : "green";
                     ctx.fill(); ctx.stroke();
                 }
-                if (sQ) {
+                if (sQ && !qIsOrigin) {
                     ctx.beginPath(); ctx.arc(sQ.u, sQ.v, 5, 0, Math.PI * 2);
                     ctx.fillStyle = (state.editState.active && state.editState.paramNum === j && state.editState.paramEnd === 1) ? "yellow" : "green";
                     ctx.fill(); ctx.stroke();
@@ -409,7 +404,7 @@ function draw() {
 
         // Lightening layer for the back
         ctx.beginPath();
-        ctx.arc(projector.cx + screenOffX, projector.cy + screenOffY, projector.r * hZoom, 0, Math.PI * 2);
+        ctx.arc(projector.cx, projector.cy, projector.r * hZoom, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
         ctx.fill();
 
@@ -419,6 +414,7 @@ function draw() {
         // Single pass for E and H
         drawScene(mats, 0);
     }
+
 }
 
 function resize() {
@@ -427,9 +423,7 @@ function resize() {
     projector = new Projector(
         canvas.width / 2, 
         canvas.height / 2, 
-        Math.min(canvas.width, canvas.height) * 0.4,
-        screenOffX,
-        screenOffY
+        Math.min(canvas.width, canvas.height) * 0.4
     );
     renderer = new GeodesicRenderer(projector);
     update();

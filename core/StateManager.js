@@ -161,7 +161,10 @@ export class StateManager {
             const sP = projectFn(GeometryMath.multMatVect(this.homeMat, P));
             const sQ = projectFn(GeometryMath.multMatVect(this.homeMat, Q));
             
-            if (sP && Math.abs(screenPos[0] - sP.u) < hitRadius && Math.abs(screenPos[1] - sP.v) < hitRadius) {
+            const pIsOrigin = Math.abs(P[1]) < 1e-5 && Math.abs(P[2]) < 1e-5;
+            const qIsOrigin = Math.abs(Q[1]) < 1e-5 && Math.abs(Q[2]) < 1e-5;
+            
+            if (!pIsOrigin && sP && Math.abs(screenPos[0] - sP.u) < hitRadius && Math.abs(screenPos[1] - sP.v) < hitRadius) {
                 this.editState = {
                     active: true, paramNum: j, paramEnd: 0,
                     dragFixedScene: Q, dragLine: GeneratorFactory.points2Line(P, Q, metric),
@@ -169,7 +172,7 @@ export class StateManager {
                 };
                 return true;
             }
-            if (sQ && Math.abs(screenPos[0] - sQ.u) < hitRadius && Math.abs(screenPos[1] - sQ.v) < hitRadius) {
+            if (!qIsOrigin && sQ && Math.abs(screenPos[0] - sQ.u) < hitRadius && Math.abs(screenPos[1] - sQ.v) < hitRadius) {
                 this.editState = {
                     active: true, paramNum: j, paramEnd: 1,
                     dragFixedScene: P, dragLine: GeneratorFactory.points2Line(P, Q, metric),
@@ -211,10 +214,18 @@ export class StateManager {
             }
         } else {
             // Length drag
-            if (GeneratorFactory.geomDist(F, dragFixedScene, metric) < 1e-4) return false;
-            const newLen = GeneratorFactory.geomDist(F, dragFixedScene, metric);
+            let dragPt = F;
+            if (metric === 0 && this.modelOrbifold && 
+               (this.modelOrbifold.geometry === 'R' || 
+               ((this.modelOrbifold.geometry === 'E' || this.modelOrbifold.geometry === 'F') && paramNum === 1))) {
+                // Allow the primary handle to freely scale and rotate the grid/rosette
+                dragPt = mouseScene; 
+            }
+
+            if (GeneratorFactory.geomDist(dragPt, dragFixedScene, metric) < 1e-4) return false;
+            const newLen = GeneratorFactory.geomDist(dragPt, dragFixedScene, metric);
             this.modelStructure.params[paramNum][0] = newLen;
-            return { type: 'length', F: F }; 
+            return { type: 'length', F: dragPt }; 
         }
         return false;
     }
