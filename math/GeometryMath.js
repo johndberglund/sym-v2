@@ -2,9 +2,9 @@ import { EPSILON } from './Constants.js';
 
 /**
  * Unified Linear Algebra for Cayley-Klein Geometries
- * epsilon = -1: Hyperbolic (Minkowski)
- * epsilon =  0: Euclidean (Homogeneous)
- * epsilon =  1: Spherical (Orthogonal)
+ * metric = -1: Hyperbolic (Minkowski)
+ * metric =  0: Euclidean (Homogeneous)
+ * metric =  1: Spherical (Orthogonal)
  */
 export class GeometryMath {
     constructor(metric = -1) {

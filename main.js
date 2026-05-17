@@ -33,6 +33,86 @@ const errorEl = document.getElementById('error-log');
 const galleryPanel = document.getElementById('galleryPanel');
 const galleryContent = document.getElementById('gallery-content');
 
+function shiftFriezeModel(genRes, geometry) {
+    if (geometry !== 'F' || !genRes.vertices || genRes.vertices.length === 0) return;
+    let minY = Infinity;
+    for (let p of genRes.vertices) {
+        if (p[2] < minY) minY = p[2];
+    }
+    if (Math.abs(minY) > 1e-5) {
+        const dy = -minY;
+        const T = [[1, 0, 0], [0, 1, 0], [dy, 0, 1]];
+        const Tinv = [[1, 0, 0], [0, 1, 0], [-dy, 0, 1]];
+        
+        const applyT = (pts) => pts ? pts.map(p => GeometryMath.multMatVect(T, p)) : pts;
+        
+        genRes.vertices = applyT(genRes.vertices);
+        if (genRes.modelFDFill) genRes.modelFDFill = applyT(genRes.modelFDFill);
+        if (genRes.modelFDSegments) {
+            genRes.modelFDSegments = genRes.modelFDSegments.map(seg => [
+                GeometryMath.multMatVect(T, seg[0]), 
+                GeometryMath.multMatVect(T, seg[1])
+            ]);
+        }
+        if (genRes.atoms) genRes.atoms = genRes.atoms.map(applyT);
+        if (genRes.paramPts) {
+            genRes.paramPts = genRes.paramPts.map(ptArr => {
+                if (!ptArr) return ptArr;
+                return [
+                    GeometryMath.multMatVect(T, ptArr[0]), 
+                    GeometryMath.multMatVect(T, ptArr[1]), 
+                    ptArr[2]
+                ];
+            });
+        }
+        if (genRes.modelFDCent) genRes.modelFDCent = GeometryMath.multMatVect(T, genRes.modelFDCent);
+        
+        const conjugate = (M) => GeometryMath.multMatMat(T, GeometryMath.multMatMat(M, Tinv));
+        if (genRes.yardMats) genRes.yardMats = genRes.yardMats.map(conjugate);
+        if (genRes.townMats) genRes.townMats = genRes.townMats.map(conjugate);
+    }
+
+    // Force Frieze to have only one parameter segment, along the blue line.
+    if (genRes.paramPts && genRes.paramPts.length > 1) {
+        let firstIndex = -1;
+        let firstParam = null;
+        
+        // Frieze width is always represented by stepEdge type 11
+        for (let i = 1; i < genRes.paramPts.length; i++) {
+            if (genRes.paramPts[i] && genRes.structure.stepEdges[i] === 11) {
+                firstIndex = i;
+                firstParam = genRes.paramPts[i];
+                break;
+            }
+        }
+        
+        // Fallback in case stepEdge 11 isn't found
+        if (!firstParam) {
+            for (let i = 1; i < genRes.paramPts.length; i++) {
+                if (genRes.paramPts[i]) {
+                    firstIndex = i;
+                    firstParam = genRes.paramPts[i];
+                    break;
+                }
+            }
+        }
+
+        if (firstParam) {
+            const P = firstParam[0];
+            const Q = firstParam[1];
+            const dist = Math.sqrt(Math.pow(Q[1] - P[1], 2) + Math.pow(Q[2] - P[2], 2));
+            
+            for (let i = 1; i < genRes.paramPts.length; i++) {
+                if (i === firstIndex) {
+                    genRes.paramPts[i] = [[1, 0, 0], [1, dist, 0], firstParam[2]];
+                } else {
+                    genRes.paramPts[i] = null;
+                }
+            }
+        }
+    }
+}
+
 function update() {
     const h = parseInt(document.getElementById('handle-in').value) || 0;
     const x = parseInt(document.getElementById('crosscap-in').value) || 0;
@@ -52,7 +132,6 @@ function update() {
 
     let isNewOrbifold = false;
     if (!morphMode && (!state.modelOrbifold || state.modelOrbifold.string !== res.string)) {
-        state.homeMat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
         state.globalMotifs = [];
         isNewOrbifold = true;
     }
@@ -79,6 +158,8 @@ function update() {
 
     // 4. Update the Model Fundamental Domain
     const genRes = GeneratorFactory.generate(res);
+    shiftFriezeModel(genRes, res.geometry);
+
     state.modelFD = genRes.vertices || [];
     state.modelFDFill = genRes.modelFDFill || genRes.vertices || [];
     state.modelFDSegments = genRes.modelFDSegments || [];
@@ -88,6 +169,16 @@ function update() {
     state.paramPts = genRes.paramPts || [];
     state.modelStructure = genRes.structure;
     state.modelFDCent = genRes.modelFDCent || [1, 0, 0];
+
+    // Shift the camera (homeMat) to center the newly created Model FD on screen,
+    // leaving the actual Model Space completely untouched!
+    if (isNewOrbifold) {
+        if (res.geometry === 'F' || res.geometry === 'R') {
+            state.homeMat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        } else {
+            state.homeMat = GeneratorFactory.transMat(state.modelFDCent, [1, 0, 0], math.metric);
+        }
+    }
 
     draw();
 }
@@ -298,15 +389,8 @@ function draw() {
 
         // Draw Frieze Translation Axis
         if (state.modelOrbifold && state.modelOrbifold.geometry === 'F' && zPass >= 0) {
-            let yOff = 0;
-            const str = state.modelOrbifold.string;
-            if (str === '∞*' || str === '2*∞' || str === '*22∞') {
-                if (state.modelFD && state.modelFD.length >= 4) {
-                    yOff = state.modelFD[2][2]; // Align to the bottom edge mirror
-                }
-            }
-            const P_left = GeometryMath.multMatVect(state.homeMat, [1, -10000, yOff]);
-            const P_right = GeometryMath.multMatVect(state.homeMat, [1, 10000, yOff]);
+            const P_left = GeometryMath.multMatVect(state.homeMat, [1, -10000, 0]);
+            const P_right = GeometryMath.multMatVect(state.homeMat, [1, 10000, 0]);
             const start = projector.project(P_left, kVal, hZoom, math.metric);
             const end = projector.project(P_right, kVal, hZoom, math.metric);
             if (start && end) {
@@ -414,6 +498,16 @@ function draw() {
         // Single pass for E and H
         drawScene(mats, 0);
     }
+    
+    // Draw an orange dot at the screen center
+    ctx.beginPath();
+    ctx.arc(projector.cx, projector.cy, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'orange';
+    ctx.fill();
+    ctx.strokeStyle = 'black';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
 
 }
 
@@ -552,6 +646,8 @@ canvas.onmousemove = (e) => {
         const dragResult = state.updateParamDrag(mouseModel, math.metric, GeneratorFactory);
         if (dragResult === true || (dragResult && dragResult.type === 'length')) {
             const genRes = GeneratorFactory.generate(state.modelOrbifold, state.modelStructure);
+            shiftFriezeModel(genRes, state.modelOrbifold.geometry);
+
             state.modelFD = genRes.vertices || [];
             state.modelFDFill = genRes.modelFDFill || genRes.vertices || [];
             state.modelFDSegments = genRes.modelFDSegments || [];

@@ -167,6 +167,7 @@ export class GeneratorFactory {
                 return list.slice(idx).concat(list.slice(0, idx));
             });
 
+            // Step 1: join mirrors
             newKali = [...processedKalis[0]];
             if (kalis.length > 1) {
                 let minStart = stepEdgeCount;
